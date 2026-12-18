@@ -10,7 +10,7 @@ from engenox.measurement.config.settings import get_settings
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     # Startup: DB pool, etc.
     yield
     # Shutdown: close pools

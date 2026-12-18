@@ -224,7 +224,9 @@ class TestSplitConformalAndPostgresRLS:
         from engenox.measurement.estimators.conformal import split_conformal_interval
 
         residuals = [0.1, -0.2, 0.3, -0.4, 0.5, -0.6, 0.7, -0.8, 0.9, -1.0]
-        interval = split_conformal_interval(point_estimate=2.0, calibration_residuals=residuals, alpha=0.1)
+        interval = split_conformal_interval(
+            point_estimate=2.0, calibration_residuals=residuals, alpha=0.1
+        )
 
         assert interval.method == "split-conformal"
         assert interval.n_calibration == 10

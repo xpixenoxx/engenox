@@ -33,6 +33,13 @@ jobs:
       - name: install deps
         run: pnpm install --frozen-lockfile
 
+      - name: generate contracts
+        working-directory: pkg/contracts
+        run: pnpm gen
+
+      - name: build design-system
+        run: pnpm --filter @engenox/design-system build
+
       - name: install Playwright browsers
         run: pnpm --filter @engenox/e2e install:browsers
 

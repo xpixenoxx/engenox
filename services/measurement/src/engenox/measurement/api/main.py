@@ -16,6 +16,8 @@ from fastapi import FastAPI
 
 from engenox.measurement.api.routes import (
     clear_local_caches_for_postgres,
+)
+from engenox.measurement.api.routes import (
     router as api_router,
 )
 from engenox.measurement.corpus.writer import (
@@ -29,7 +31,7 @@ from engenox.measurement.corpus.writer import (
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     pool = await init_optional_db_pool()
     if pool is not None:
         await initialize_schema(pool)

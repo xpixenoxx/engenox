@@ -108,14 +108,13 @@ function ProvenanceEntryItem({ entry, index, density, showIntegrity, onClick }: 
             {content}
           </button>
         ) : (
-          <div
-            tabIndex={0}
-            role="button"
+          <button
+            type="button"
             aria-label={`Inspect provenance audit for ${entry.sourceId}`}
             className="w-full text-left transition-colors hover:bg-provenance-bg/80 rounded-md cursor-help focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
           >
             {content}
-          </div>
+          </button>
         )}
       </HoverCardTrigger>
       <HoverCardContent align="start" sideOffset={8} className="w-80 max-h-60 overflow-auto">
@@ -146,8 +145,8 @@ function ProvenanceDetail({ entry }: ProvenanceDetailProps) {
         <div className="space-y-1">
           <p className="font-medium text-text">Evidence</p>
           <ul className="space-y-1 pl-4 list-disc text-text-muted">
-            {entry.evidence.map((e: string, i: number) => (
-              <li key={i} className="text-body-xs">{e}</li>
+            {entry.evidence.map((e: string) => (
+              <li key={e} className="text-body-xs">{e}</li>
             ))}
           </ul>
         </div>

@@ -73,13 +73,17 @@ def run_gate() -> bool:
                     failed_tables.append(f"{fq_name}: table missing")
                     continue
                 if not rls_flags.get("relrowsecurity"):
-                    failed_tables.append(f"{fq_name}: ENABLE ROW LEVEL SECURITY (relrowsecurity) is FALSE")
+                    failed_tables.append(
+                        f"{fq_name}: ENABLE ROW LEVEL SECURITY (relrowsecurity) is FALSE"
+                    )
                     continue
                 if not rls_flags.get("relforcerowsecurity"):
-                    failed_tables.append(f"{fq_name}: FORCE ROW LEVEL SECURITY (relforcerowsecurity) is FALSE")
+                    failed_tables.append(
+                        f"{fq_name}: FORCE ROW LEVEL SECURITY (relforcerowsecurity) is FALSE"
+                    )
                     continue
 
-                # 2. Verify pg_policies contains a tenant_isolation policy covering USING + WITH CHECK
+                # 2. Check pg_policies for a tenant_isolation policy (USING + WITH CHECK)
                 cur.execute(
                     """
                     SELECT policyname, cmd, permissive, qual, with_check
@@ -110,7 +114,8 @@ def run_gate() -> bool:
 
                 if not has_tenant_policy:
                     failed_tables.append(
-                        f"{fq_name}: policies exist but lack {scoping_col} + current_setting in BOTH USING and WITH CHECK: {policies}"
+                        f"{fq_name}: policies exist but lack {scoping_col} + current_setting "
+                        f"in BOTH USING and WITH CHECK: {policies}"
                     )
 
             if failed_tables:

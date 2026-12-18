@@ -169,8 +169,8 @@ function ConflictColumn({
               <ChevronDown className="h-3 w-3 transition-transform data-[state=open]:rotate-180" aria-hidden="true" />
             </CollapsibleTrigger>
             <CollapsibleContent className="mt-2 space-y-1 text-body-xs text-text-muted">
-              {claim.sources.map((s, i) => (
-                <span key={i} className="font-mono block">
+              {claim.sources.map((s) => (
+                <span key={s} className="font-mono block">
                   {s}
                 </span>
               ))}
@@ -185,8 +185,8 @@ function ConflictColumn({
               <ChevronDown className="h-3 w-3 transition-transform data-[state=open]:rotate-180" aria-hidden="true" />
             </CollapsibleTrigger>
             <CollapsibleContent className="mt-2 space-y-1 text-body-xs text-text">
-              {claim.evidence.map((e, i) => (
-                <div key={i} className="flex gap-1">
+              {claim.evidence.map((e) => (
+                <div key={e} className="flex gap-1">
                   <span aria-hidden="true">•</span>
                   <span>{e}</span>
                 </div>

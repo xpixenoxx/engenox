@@ -667,8 +667,8 @@ function ProposalCard({ proposal }: { proposal: Proposal }) {
             <Badge variant={proposal.diffReview?.blocked ? 'critical' : 'success'} size="xs">
               {proposal.diffReview?.blocked ? 'DiffReviewer Blocked' : 'DiffReviewer Passed (0 LLMs)'}
             </Badge>
-            {(proposal.cedarAudit ?? []).map((audit, idx) => (
-              <Badge key={`${proposal.id}-audit-${idx}`} variant="outline" size="xs">
+            {(proposal.cedarAudit ?? []).map((audit) => (
+              <Badge key={`${proposal.id}-audit-${audit}`} variant="outline" size="xs">
                 Cedar: {audit}
               </Badge>
             ))}

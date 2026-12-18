@@ -116,7 +116,9 @@ export function safeRedirectPath(input: string | null | undefined, fallback = '/
   if (!input) return fallback;
   if (!input.startsWith('/')) return fallback;
   if (input.startsWith('//') || input.includes('\\')) return fallback;
-  if (/[\u0000-\u001f]/.test(input)) return fallback;
+  for (let i = 0; i < input.length; i++) {
+    if (input.charCodeAt(i) <= 31) return fallback;
+  }
   if (input.startsWith('/api/auth')) return fallback;
   return input;
 }

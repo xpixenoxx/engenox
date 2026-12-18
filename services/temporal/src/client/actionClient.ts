@@ -20,8 +20,21 @@ const transport = createConnectTransport({
   httpVersion: "1.1",
 });
 
-// Cast to any: ConnectRPC createClient compat with codegenv2 GenService
-export const actionClient: any = createClient(ActionService, transport);
+interface ActionRpcClient {
+  proposeIntervention(
+    request: unknown,
+    opts?: { headers?: Record<string, string> },
+  ): Promise<{ proposalId?: string; prUrl?: string; dialDecision?: number; diffReview?: { blocked?: boolean } }>;
+  rollbackProposal(
+    request: unknown,
+    opts?: { headers?: Record<string, string> },
+  ): Promise<{ rolledBack?: boolean; auditPrUrl?: string; rollbackHash?: string }>;
+}
+
+export const actionClient = createClient(
+  ActionService as unknown as Parameters<typeof createClient>[0],
+  transport,
+) as unknown as ActionRpcClient;
 
 export interface ProposeInterventionInput {
   tenantId: string;

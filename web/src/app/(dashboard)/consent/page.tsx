@@ -813,8 +813,8 @@ function ConsentContent() {
                         { name: 'Google', service: 'Critic (cross-family) / Embed', location: 'US', scc: true },
                         { name: 'Cloudflare', service: 'R2 Object Lock (WORM corpus)', location: 'Global', scc: true },
                         { name: 'Temporal', service: 'Workflow Orchestration', location: 'US', scc: true },
-                      ].map((p, i) => (
-                        <li key={i} className="flex items-center justify-between p-2 bg-surface-muted rounded">
+                      ].map((p) => (
+                        <li key={p.name} className="flex items-center justify-between p-2 bg-surface-muted rounded">
                           <span>{p.name} — {p.service}</span>
                           <Badge variant={p.scc ? 'success' : 'warning'} size="xs">
                             {p.scc ? 'SCC' : 'Adequacy'}

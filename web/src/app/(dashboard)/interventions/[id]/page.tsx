@@ -1489,8 +1489,11 @@ async function InterventionContent({ params }: InterventionDetailPageProps) {
                 >
                   {intervention.sixPanels.panel5Critic.objections.length > 0 ? (
                     <ul className="space-y-1.5 text-body-xs text-text-muted">
-                      {intervention.sixPanels.panel5Critic.objections.map((obj, idx) => (
-                        <li key={idx} className="p-2 rounded bg-surface-muted/40 border border-border/60">
+                      {intervention.sixPanels.panel5Critic.objections.map((obj) => (
+                        <li
+                          key={`${obj.perturbation}-${obj.estimatorImpact}-${obj.symptom}`}
+                          className="p-2 rounded bg-surface-muted/40 border border-border/60"
+                        >
                           <strong className="text-text">{obj.perturbation}:</strong>{' '}
                           {obj.estimatorImpact} → {obj.symptom}
                         </li>
@@ -1528,8 +1531,11 @@ async function InterventionContent({ params }: InterventionDetailPageProps) {
                       Typed Counterfactual Flip Conditions ({intervention.sixPanels.panel6Contrarian.conditions.length})
                     </summary>
                     <ul className="space-y-1.5 text-text-muted">
-                      {intervention.sixPanels.panel6Contrarian.conditions.map((cond, idx) => (
-                        <li key={idx} className="p-2 rounded bg-surface-muted/40 border border-border/60">
+                      {intervention.sixPanels.panel6Contrarian.conditions.map((cond) => (
+                        <li
+                          key={`${cond.condition}-${cond.probability}-${cond.signal}`}
+                          className="p-2 rounded bg-surface-muted/40 border border-border/60"
+                        >
                           <span className="font-medium text-text">{cond.condition}</span>{' '}
                           <span className="font-mono text-[11px]">
                             ({cond.probability} · {cond.signal})
@@ -1736,29 +1742,38 @@ function InterventionDiffPreview({
   const parsed = parseUnifiedDiffToPreviewFiles(patch, diffFiles);
   return (
     <div data-testid={testId} className="space-y-3 max-h-96 overflow-auto">
-      {parsed.map((file, i) => (
-        <div key={`${file.path}-${i}`} className="border border-border rounded-lg overflow-hidden">
-          <div className="flex items-center justify-between px-3 py-2 bg-surface-muted border-b border-border">
-            <span className="font-mono text-body-sm text-text">{file.path}</span>
-            <Badge
-              variant="outline"
-              size="xs"
-              className={
-                file.status === 'added'
-                  ? 'text-success border-success/30'
-                  : file.status === 'removed'
-                    ? 'text-critical border-critical/30'
-                    : 'text-brand border-brand/30'
-              }
-            >
-              {file.status}
-            </Badge>
-          </div>
-          <div className="p-3 font-mono text-body-xs bg-background border-t border-border overflow-x-auto space-y-0.5">
-            {file.hunks.flatMap((h, hIdx) =>
-              h.lines.map((line, lIdx) => (
+      {parsed.map((file) => {
+        const lineCounts = new Map<string, number>();
+        const flatLines = file.hunks.flatMap((h) =>
+          h.lines.map((line) => {
+            const base = `${line.type}-${line.content}`;
+            const occ = (lineCounts.get(base) ?? 0) + 1;
+            lineCounts.set(base, occ);
+            return { line, rowKey: `${base}#${occ}` };
+          }),
+        );
+        return (
+          <div key={file.path} className="border border-border rounded-lg overflow-hidden">
+            <div className="flex items-center justify-between px-3 py-2 bg-surface-muted border-b border-border">
+              <span className="font-mono text-body-sm text-text">{file.path}</span>
+              <Badge
+                variant="outline"
+                size="xs"
+                className={
+                  file.status === 'added'
+                    ? 'text-success border-success/30'
+                    : file.status === 'removed'
+                      ? 'text-critical border-critical/30'
+                      : 'text-brand border-brand/30'
+                }
+              >
+                {file.status}
+              </Badge>
+            </div>
+            <div className="p-3 font-mono text-body-xs bg-background border-t border-border overflow-x-auto space-y-0.5">
+              {flatLines.map(({ line, rowKey }) => (
                 <div
-                  key={`${hIdx}-${lIdx}`}
+                  key={rowKey}
                   className={clsx(
                     'whitespace-pre-wrap break-all px-1 rounded',
                     line.type === 'added'
@@ -1770,11 +1785,11 @@ function InterventionDiffPreview({
                 >
                   {line.content}
                 </div>
-              )),
-            )}
+              ))}
+            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }

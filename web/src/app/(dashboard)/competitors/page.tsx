@@ -732,8 +732,9 @@ function CompetitorsContent() {
           <form onSubmit={(e) => void handleAddCompetitor(e, true)} className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div className="space-y-1">
-                <label className="text-body-xs font-medium text-text">Competitor Name *</label>
+                <label htmlFor="competitor-name" className="text-body-xs font-medium text-text">Competitor Name *</label>
                 <Input
+                  id="competitor-name"
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   placeholder="e.g., CaratLane"
@@ -741,8 +742,9 @@ function CompetitorsContent() {
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-body-xs font-medium text-text">Website URL *</label>
+                <label htmlFor="competitor-website" className="text-body-xs font-medium text-text">Website URL *</label>
                 <Input
+                  id="competitor-website"
                   value={newWebsite}
                   onChange={(e) => setNewWebsite(e.target.value)}
                   placeholder="https://www.caratlane.com"
@@ -750,8 +752,9 @@ function CompetitorsContent() {
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-body-xs font-medium text-text">Industry / Category</label>
+                <label htmlFor="competitor-industry" className="text-body-xs font-medium text-text">Industry / Category</label>
                 <Input
+                  id="competitor-industry"
                   value={newIndustry}
                   onChange={(e) => setNewIndustry(e.target.value)}
                   placeholder={brandCard.industry || 'e.g., D2C Jewellery'}
@@ -759,10 +762,11 @@ function CompetitorsContent() {
               </div>
             </div>
             <div className="space-y-1">
-              <label className="text-body-xs font-medium text-text">
+              <label htmlFor="competitor-notes" className="text-body-xs font-medium text-text">
                 Notes / Focus (optional)
               </label>
               <Input
+                id="competitor-notes"
                 value={newDescription}
                 onChange={(e) => setNewDescription(e.target.value)}
                 placeholder="Primary product focus or positioning for accurate homonym disambiguation"
@@ -1927,9 +1931,9 @@ function CompareView({
                           strokeWidth={series.isBrand ? 2.5 : 1.75}
                         />
                       )}
-                      {coords.map((pt, i) => (
+                      {coords.map((pt) => (
                         <circle
-                          key={`${series.id}-pt-${i}`}
+                          key={`${series.id}-pt-${pt.x}-${pt.y}`}
                           cx={pt.x}
                           cy={pt.y}
                           r={series.isBrand ? 4 : 3}

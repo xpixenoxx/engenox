@@ -104,10 +104,21 @@ function recordConnectTrace(
 }
 
 export function createGatewayServer(customEnv: GatewayEnv = env): Server {
+  type ConnectServiceArg = Parameters<Parameters<typeof connectNodeAdapter>[0]["routes"]> extends (
+    router: infer R,
+  ) => unknown
+    ? R extends { service(service: infer S, impl: unknown): unknown }
+      ? S
+      : never
+    : never;
+
   const connectHandler = connectNodeAdapter({
     routes: (r) =>
-      r.service(GatewayService as any, {
-        extract: async (req: any, context: HandlerContext) => {
+      r.service(GatewayService as unknown as ConnectServiceArg, {
+        extract: async (
+          req: Parameters<typeof runExtract>[0],
+          context: HandlerContext,
+        ) => {
           const tenantId = requireTrustedTenant(context.requestHeader, req.tenantId);
           const startedMs = Date.now();
           const res = await runExtract({ ...req, tenantId }, {
@@ -122,7 +133,10 @@ export function createGatewayServer(customEnv: GatewayEnv = env): Server {
           recordConnectTrace(customEnv.tracer, context.requestHeader, "extract", tenantId, startedMs, res.meta, true, traceErr);
           return res;
         },
-        draft: async (req: any, context: HandlerContext) => {
+        draft: async (
+          req: Parameters<typeof runDraft>[0],
+          context: HandlerContext,
+        ) => {
           const tenantId = requireTrustedTenant(context.requestHeader, req.tenantId);
           const startedMs = Date.now();
           const res = await runDraft({ ...req, tenantId }, {
@@ -136,7 +150,10 @@ export function createGatewayServer(customEnv: GatewayEnv = env): Server {
           recordConnectTrace(customEnv.tracer, context.requestHeader, "draft", tenantId, startedMs, res.meta, true, traceErr);
           return res;
         },
-        adjudicate: async (req: any, context: HandlerContext) => {
+        adjudicate: async (
+          req: Parameters<typeof runAdjudicate>[1],
+          context: HandlerContext,
+        ) => {
           const tenantId = requireTrustedTenant(context.requestHeader, req.tenantId);
           const startedMs = Date.now();
           const res = await runAdjudicate(
@@ -153,7 +170,10 @@ export function createGatewayServer(customEnv: GatewayEnv = env): Server {
           recordConnectTrace(customEnv.tracer, context.requestHeader, "adjudicate", tenantId, startedMs, res.meta, true, traceErr);
           return res;
         },
-        embed: (req: any, context: HandlerContext) => {
+        embed: (
+          req: Parameters<typeof runEmbed>[0],
+          context: HandlerContext,
+        ) => {
           const tenantId = requireTrustedTenant(context.requestHeader, req.tenantId);
           const tp = parseTraceparent(context.requestHeader.get("traceparent") ?? undefined);
           return runEmbed({ ...req, tenantId }, {
@@ -165,7 +185,10 @@ export function createGatewayServer(customEnv: GatewayEnv = env): Server {
             parentSpanId: tp.parentSpanId
           });
         },
-        abduce: (req: any, context: HandlerContext) => {
+        abduce: (
+          req: Parameters<typeof runAbduce>[0],
+          context: HandlerContext,
+        ) => {
           const tenantId = requireTrustedTenant(context.requestHeader, req.tenantId);
           const tp = parseTraceparent(context.requestHeader.get("traceparent") ?? undefined);
           return runAbduce({ ...req, tenantId }, {
@@ -176,7 +199,10 @@ export function createGatewayServer(customEnv: GatewayEnv = env): Server {
             parentSpanId: tp.parentSpanId
           });
         },
-        critique: async (req: any, context: HandlerContext) => {
+        critique: async (
+          req: Parameters<typeof runCritique>[1],
+          context: HandlerContext,
+        ) => {
           const tenantId = requireTrustedTenant(context.requestHeader, req.tenantId);
           const startedMs = Date.now();
           const res = await runCritique(

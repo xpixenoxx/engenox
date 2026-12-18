@@ -44,8 +44,15 @@ jobs:
       - name: "the TS + contract-graph + no-utils + lint-fires boundary suite (T03)"
         run: pnpm lint:boundary   # dependency-cruise + the three tools/check-* twins (see root package.json).
 
+      - name: generate contracts (for Python import-linter)
+        working-directory: pkg/contracts
+        run: pnpm gen
+
+      - name: sync Python workspace
+        run: uv sync --all-packages
+
       - name: "the Python import-direction lint (lint-imports — .importlinter contract)"
-        run: pnpm lint:py   # uv run lint-imports.
+        run: pnpm lint:py   # uv run --no-sync lint-imports.
 
       # T15's RLS static gate (tools/check-rls-policies.{sh,ps1}) is deferred — it folds into the
       # product's own DB layer (the vertical slice's persistence stage owns the RLS migration + the

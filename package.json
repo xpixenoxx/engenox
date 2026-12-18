@@ -10,7 +10,7 @@
     "lint:boundary:win": "dependency-cruise -c .dependency-cruiser.cjs --output-type err pkg/contracts services libs web && powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/check-contract-graph.ps1 && powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/check-no-utils.ps1",
     "lint:drift": "bash tools/check-stack-drift.sh",
     "lint:drift:win": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/check-stack-drift.ps1",
-    "lint:py": "uv run import-linter lint",
+    "lint:py": "uv run --no-sync lint-imports",
     "lint:go": "golangci-lint run --config .golangci.yaml ./pkg/contracts/...",
     "lint": "pnpm lint:boundary && pnpm lint:py && pnpm lint:go"
   },

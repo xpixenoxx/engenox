@@ -7,7 +7,9 @@
 //        §6 (FALLBACK candor), 26 §6 (candor floor), CLAUDE.md §8 (watchdog).
 
 import { describe, it, expect } from "vitest";
+import type { CritiqueResponse } from "@engenox/contracts/service/v1/gateway";
 import { reGroundExtract, reGroundCritique, reGroundHypothesis } from "@engenox/verifier/verifier";
+import type { LiteLLMClient } from "../src/client/litellm.js";
 
 describe("Verifier re-grounding tests (independent second opinion)", () => {
   it("reGroundExtract passes valid assertions", () => {
@@ -40,7 +42,7 @@ describe("Verifier re-grounding tests (independent second opinion)", () => {
       criticFamily: 2,
       summary: "ok",
       meta: { status: 1, modelId: "gpt-5", family: 2, promptVersion: "v1", grounded: true, costTokens: 0, traceId: "t", ranAt: new Date() }
-    } as any;
+    } as unknown as CritiqueResponse;
 
     const result = reGroundCritique(response, 1);
     expect(result.isOk()).toBe(true);
@@ -53,7 +55,7 @@ describe("Verifier re-grounding tests (independent second opinion)", () => {
       criticFamily: 1,
       summary: "ok",
       meta: { status: 1, modelId: "gpt-5", family: 1, promptVersion: "v1", grounded: true, costTokens: 0, traceId: "t", ranAt: new Date() }
-    } as any;
+    } as unknown as CritiqueResponse;
 
     const result = reGroundCritique(response, 1);
     expect(result.isErr()).toBe(true);
@@ -136,7 +138,14 @@ describe("Gateway ConnectRPC wire integration", () => {
         baseUrl: `http://127.0.0.1:${port}`,
         httpVersion: "1.1",
       });
-      const client = createClient(GatewayService as any, transport) as any;
+      type GatewayTestClient = {
+        embed: (req: unknown, opts?: { headers?: Record<string, string> }) => Promise<{ meta?: { status?: number } }>;
+        abduce: (req: unknown, opts?: { headers?: Record<string, string> }) => Promise<{ meta?: { status?: number } }>;
+      };
+      const client = createClient(
+        GatewayService as unknown as Parameters<typeof createClient>[0],
+        transport
+      ) as unknown as GatewayTestClient;
 
       const tenantId = "11111111-1111-1111-1111-111111111111";
 
@@ -204,7 +213,7 @@ describe("Critic fail-closed behavior", () => {
     const exhaustedBudget = new TokenBudgetStore(0, () => 0);
     const resp = await runCritique(
       {
-        llm: { call: async () => { throw new Error("should not call"); } } as any,
+        llm: { call: async () => { throw new Error("should not call"); } } as unknown as LiteLLMClient,
         budget: exhaustedBudget,
         plannerFamily: ModelFamily.ANTHROPIC,
       },
@@ -250,7 +259,7 @@ describe("Gateway model assignments & single bounded retry loop", () => {
             callCount++;
             return err(new Error("upstream 503"));
           },
-        } as any,
+        } as unknown as LiteLLMClient,
         budget: new TokenBudgetStore(100_000, () => 100_000),
         plannerFamily: ModelFamily.ANTHROPIC,
       },
@@ -526,7 +535,7 @@ describe("Free Multi-Provider Routing & Active Seam Parsing", () => {
               }),
               usage: { promptTokens: 20, completionTokens: 10, totalTokens: 30 },
             }),
-        } as any,
+        } as unknown as LiteLLMClient,
         budget: new TokenBudgetStore(100_000, () => 100_000),
         predicateWhitelist: ["mentionsEntity"],
       }
@@ -577,7 +586,7 @@ describe("Free Multi-Provider Routing & Active Seam Parsing", () => {
               }),
               usage: { promptTokens: 10, completionTokens: 10, totalTokens: 20 },
             }),
-        } as any,
+        } as unknown as LiteLLMClient,
         budget,
       },
       create(AdjudicateRequestSchema, {
@@ -619,7 +628,7 @@ describe("Free Multi-Provider Routing & Active Seam Parsing", () => {
               }),
               usage: { promptTokens: 20, completionTokens: 20, totalTokens: 40 },
             }),
-        } as any,
+        } as unknown as LiteLLMClient,
         budget,
       }
     );
@@ -651,7 +660,7 @@ describe("Free Multi-Provider Routing & Active Seam Parsing", () => {
               }),
               usage: { promptTokens: 20, completionTokens: 20, totalTokens: 40 },
             }),
-        } as any,
+        } as unknown as LiteLLMClient,
         budget,
       }
     );
@@ -687,7 +696,7 @@ describe("Free Multi-Provider Routing & Active Seam Parsing", () => {
               }),
               usage: { promptTokens: 15, completionTokens: 15, totalTokens: 30 },
             }),
-        } as any,
+        } as unknown as LiteLLMClient,
         budget,
         plannerFamily: ModelFamily.OPENAI,
       },
@@ -717,7 +726,7 @@ describe("Free Multi-Provider Routing & Active Seam Parsing", () => {
             calledUpstream = true;
             return ok({ content: "{}", usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 } });
           },
-        } as any,
+        } as unknown as LiteLLMClient,
         budget,
         plannerFamily: ModelFamily.OPENAI,
       },
@@ -775,7 +784,7 @@ describe("Free Multi-Provider Routing & Active Seam Parsing", () => {
               }),
               usage: { promptTokens: 20, completionTokens: 10, totalTokens: 30 },
             }),
-        } as any,
+        } as unknown as LiteLLMClient,
         budget,
         predicateWhitelist: ["mentionsEntity"],
       }
@@ -819,7 +828,7 @@ describe("Free Multi-Provider Routing & Active Seam Parsing", () => {
               }),
               usage: { promptTokens: 20, completionTokens: 10, totalTokens: 30 },
             }),
-        } as any,
+        } as unknown as LiteLLMClient,
         budget,
         predicateWhitelist: ["mentionsEntity"],
       }
@@ -882,7 +891,7 @@ describe("Free Multi-Provider Routing & Active Seam Parsing", () => {
                 "\n```",
               usage: { promptTokens: 30, completionTokens: 20, totalTokens: 50 },
             }),
-        } as any,
+        } as unknown as LiteLLMClient,
         budget,
         predicateWhitelist: ["hasFeature", "mentionsEntity", "citesSource"],
       }
@@ -930,7 +939,7 @@ describe("Free Multi-Provider Routing & Active Seam Parsing", () => {
             capturedGrammar = input.grammar;
             return err(new Error("stop after capture"));
           },
-        } as any,
+        } as unknown as LiteLLMClient,
         budget: new TokenBudgetStore(100_000, () => 100_000),
         predicateWhitelist: ["mentionsEntity"],
       }
@@ -974,7 +983,7 @@ describe("Seam 4 (Embed) + EmbeddingVectorStore + /v1/embed/similarity", () => {
         mode: "direct-free" as const,
         activeProviders: ["gemini"] as const,
         crossFamilyCritiqueReady: false,
-        seams: {} as any,
+        seams: {} as Record<string, never>,
       }),
       embed: async (texts: readonly string[]) => {
         const vectors = texts.map(vectorForText);
@@ -990,7 +999,7 @@ describe("Seam 4 (Embed) + EmbeddingVectorStore + /v1/embed/similarity", () => {
           },
         });
       },
-    } as any;
+    } as unknown as LiteLLMClient;
 
     const budget = new TokenBudgetStore(100_000, () => 100_000);
 
@@ -1092,7 +1101,7 @@ describe("Seam 4 (Embed) + EmbeddingVectorStore + /v1/embed/similarity", () => {
             called = true;
             throw new Error("should not be called");
           },
-        } as any,
+        } as unknown as LiteLLMClient,
         budget: new TokenBudgetStore(0, () => 0),
       }
     );
@@ -1143,7 +1152,7 @@ describe("Seam 5 (Abduce) hypothesis generation & re-grounding", () => {
           },
         });
       },
-    } as any;
+    } as unknown as LiteLLMClient;
 
     const res = await runAbduce(
       create(AbduceRequestSchema, {
@@ -1202,7 +1211,7 @@ describe("Seam 5 (Abduce) hypothesis generation & re-grounding", () => {
             totalTokens: 31,
           },
         }),
-    } as any;
+    } as unknown as LiteLLMClient;
 
     const res = await runAbduce(
       create(AbduceRequestSchema, {
@@ -1260,7 +1269,11 @@ describe("GatewayTracer (OTel + Langfuse) & /v1/traces", () => {
     });
     expect(parseTraceparent("invalid-header")).toEqual({});
 
-    const exportedCalls: Array<{ url: string; auth?: string; body: any }> = [];
+    type ExportedBody = {
+      batch?: Array<{ type?: string }>;
+      resourceSpans?: Array<{ scopeSpans?: Array<{ spans?: Array<{ parentSpanId?: string }> }> }>;
+    };
+    const exportedCalls: Array<{ url: string; auth?: string; body: ExportedBody }> = [];
     const tracer = new GatewayTracer({
       langfuseHost: "https://langfuse.test",
       langfusePublicKey: "pk-test",
@@ -1320,7 +1333,7 @@ describe("GatewayTracer (OTel + Langfuse) & /v1/traces", () => {
 
     const lfCall = exportedCalls.find((c) => c.url.includes("langfuse.test"));
     expect(lfCall?.auth).toMatch(/^Basic /);
-    expect(lfCall?.body?.batch?.map((e: any) => e.type)).toEqual(["trace-create", "generation-create"]);
+    expect(lfCall?.body?.batch?.map((e) => e.type)).toEqual(["trace-create", "generation-create"]);
 
     const otlpCall = exportedCalls.find((c) => c.url.includes("otel.test"));
     expect(otlpCall?.body?.resourceSpans?.[0]?.scopeSpans?.[0]?.spans?.[0]?.parentSpanId).toBe("fedcba9876543210");

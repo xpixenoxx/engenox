@@ -29,7 +29,7 @@ jobs:
       # Trivy filesystem scan — HIGH/CRITICAL vulns in the repo's deps + manifests. The `.trivyignore`
       # (if it ever exists) cites each ignore with a doc-pointer; a bare ignore is a watchdog hit.
       - name: "Trivy fs scan (HIGH/CRITICAL — the repo + the dep manifests)"
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
           scan-ref: .

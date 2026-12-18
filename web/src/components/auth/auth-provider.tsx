@@ -29,12 +29,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
 
-  React.useEffect(() => {
-    // Check for session on mount
-    checkSession();
-  }, []);
-
-  async function checkSession() {
+  const checkSession = React.useCallback(async () => {
     try {
       const res = await fetch('/api/auth/session');
       if (res.ok) {
@@ -48,7 +43,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
+
+  React.useEffect(() => {
+    // Check for session on mount
+    void checkSession();
+  }, [checkSession]);
 
   function login(redirectTo?: string) {
     const currentSearch = typeof window !== 'undefined' ? window.location.search : '';

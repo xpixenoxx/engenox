@@ -85,19 +85,35 @@ import {
 
 import { GatewayService } from "@engenox/contracts/service/v1/gateway/connect";
 
-export function createGatewayClient(baseUrl?: string) {
+interface ConnectMethodOptions {
+  headers?: Record<string, string>;
+}
+
+interface GatewayRpcClient {
+  extract(req: ExtractRequest, opts?: ConnectMethodOptions): Promise<ExtractResponse>;
+  draft(req: DraftRequest, opts?: ConnectMethodOptions): Promise<DraftResponse>;
+  adjudicate(req: AdjudicateRequest, opts?: ConnectMethodOptions): Promise<AdjudicateResponse>;
+  embed(req: EmbedRequest, opts?: ConnectMethodOptions): Promise<EmbedResponse>;
+  abduce(req: AbduceRequest, opts?: ConnectMethodOptions): Promise<AbduceResponse>;
+  critique(req: CritiqueRequest, opts?: ConnectMethodOptions): Promise<CritiqueResponse>;
+}
+
+export function createGatewayClient(baseUrl?: string): GatewayRpcClient {
   const resolvedUrl = baseUrl ?? process.env.GATEWAY_URL ?? "http://localhost:8080";
   const transport = createConnectTransport({
     baseUrl: resolvedUrl,
     httpVersion: "1.1",
   });
-  return createClient(GatewayService as any, transport);
+  return createClient(
+    GatewayService as unknown as Parameters<typeof createClient>[0],
+    transport,
+  ) as unknown as GatewayRpcClient;
 }
 
 let cachedUrl: string | undefined;
-let gatewayClient: any;
+let gatewayClient: GatewayRpcClient;
 
-function getGatewayClient(baseUrl?: string) {
+function getGatewayClient(baseUrl?: string): GatewayRpcClient {
   const targetUrl = baseUrl ?? process.env.GATEWAY_URL ?? "http://localhost:8080";
   if (!gatewayClient || cachedUrl !== targetUrl) {
     cachedUrl = targetUrl;
@@ -152,9 +168,9 @@ export async function callExtract(input: CallExtractInput): Promise<ExtractRespo
     knownEntityIds: input.knownEntityIds,
     idempotencyKey: input.idempotencyKey,
   });
-  return (getGatewayClient() as any).extract(request, {
+  return getGatewayClient().extract(request, {
     headers: { "x-tenant-id": input.tenantId },
-  }) as Promise<ExtractResponse>;
+  });
 }
 
 function createFallbackExtractResponse(_input: CallExtractInput): ExtractResponse {
@@ -196,9 +212,9 @@ export async function callDraft(input: CallDraftInput): Promise<DraftResponse> {
     targetQuery: input.targetQuery,
     idempotencyKey: input.idempotencyKey,
   });
-  return (getGatewayClient() as any).draft(request, {
+  return getGatewayClient().draft(request, {
     headers: { "x-tenant-id": input.tenantId },
-  }) as Promise<DraftResponse>;
+  });
 }
 
 function createFallbackDraftResponse(_input: CallDraftInput): DraftResponse {
@@ -236,9 +252,9 @@ export async function callAdjudicate(input: CallAdjudicateInput): Promise<Adjudi
     candidateTypes: input.candidateTypes,
     idempotencyKey: input.idempotencyKey,
   });
-  return (getGatewayClient() as any).adjudicate(request, {
+  return getGatewayClient().adjudicate(request, {
     headers: { "x-tenant-id": input.tenantId },
-  }) as Promise<AdjudicateResponse>;
+  });
 }
 
 function createFallbackAdjudicateResponse(input: CallAdjudicateInput): AdjudicateResponse {
@@ -272,9 +288,9 @@ export async function callEmbed(input: CallEmbedInput): Promise<EmbedResponse> {
     texts: input.texts,
     idempotencyKey: input.idempotencyKey,
   });
-  return (getGatewayClient() as any).embed(request, {
+  return getGatewayClient().embed(request, {
     headers: { "x-tenant-id": input.tenantId },
-  }) as Promise<EmbedResponse>;
+  });
 }
 
 function createFallbackEmbedResponse(input: CallEmbedInput): EmbedResponse {
@@ -305,9 +321,9 @@ export async function callAbduce(input: CallAbduceInput): Promise<AbduceResponse
     conflictIds: input.conflictIds,
     idempotencyKey: input.idempotencyKey,
   });
-  return (getGatewayClient() as any).abduce(request, {
+  return getGatewayClient().abduce(request, {
     headers: { "x-tenant-id": input.tenantId },
-  }) as Promise<AbduceResponse>;
+  });
 }
 
 function createFallbackAbduceResponse(_input: CallAbduceInput): AbduceResponse {
@@ -339,9 +355,9 @@ export async function callCritique(input: CallCritiqueInput): Promise<CritiqueRe
     plannerFamily: input.plannerFamily,
     idempotencyKey: input.idempotencyKey,
   });
-  return (getGatewayClient() as any).critique(request, {
+  return getGatewayClient().critique(request, {
     headers: { "x-tenant-id": input.tenantId },
-  }) as Promise<CritiqueResponse>;
+  });
 }
 
 function createFallbackCritiqueResponse(_input: CallCritiqueInput): CritiqueResponse {

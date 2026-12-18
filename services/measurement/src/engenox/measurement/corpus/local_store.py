@@ -23,7 +23,7 @@ def normalize_tenant_uuid(tenant_id: str) -> str:
 
 
 def resolve_local_store_path() -> Path | None:
-    """Resolve disk path for local durability, disabled automatically under pytest or memory mode."""
+    """Resolve disk path for local durability, disabled under pytest or memory mode."""
     override = os.environ.get("ENGENOX_MEASUREMENT_DATA_FILE", "").strip()
     if override:
         if override.lower() in {"memory", "off"}:

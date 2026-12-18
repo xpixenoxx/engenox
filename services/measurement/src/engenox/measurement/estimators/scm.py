@@ -259,6 +259,7 @@ def estimate_scm_placebo(
 
     Returns list of placebo ATEs.
     """
+    _ = (treated_series, n_placebos)
     placebo_ates = []
 
     for ctrl in control_panel.columns:

@@ -1050,8 +1050,8 @@ function ConflictDetailPanel({
                       )}
                       {decisionAudit.critique.objections.length > 0 && (
                         <ul className="list-disc list-inside text-text-muted space-y-0.5">
-                          {decisionAudit.critique.objections.map((obj, idx) => (
-                            <li key={`${obj.perturbation}-${idx}`}>
+                          {decisionAudit.critique.objections.map((obj) => (
+                            <li key={`${obj.perturbation}-${obj.symptom}`}>
                               <span className="font-mono text-text">{obj.perturbation}</span> (
                               {obj.estimatorImpact}): {obj.symptom}
                             </li>

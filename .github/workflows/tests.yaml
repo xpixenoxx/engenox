@@ -59,6 +59,10 @@ jobs:
       - name: install deps (the TS workspace — frozen lockfile)
         run: pnpm install --frozen-lockfile
 
+      - name: "generate contracts (TS/Go/Python)"
+        working-directory: pkg/contracts
+        run: pnpm gen
+
       - name: "contracts surface tests (vitest — round-trip + exports + mvp-seal)"
         working-directory: pkg/contracts
         run: pnpm test   # vitest run over __tests__/.

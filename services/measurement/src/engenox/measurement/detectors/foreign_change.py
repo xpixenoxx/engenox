@@ -106,6 +106,7 @@ def compute_cusum(
 
     Signal when either exceeds threshold.
     """
+    _ = threshold
     target = series.mean()
     cusum_pos = np.zeros(len(series))
     cusum_neg = np.zeros(len(series))

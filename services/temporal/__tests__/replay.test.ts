@@ -104,12 +104,12 @@ describe("M3 Integration: Temporal Replay Durability", () => {
       // Wait for workflow to complete via replay
       // Temporal will replay the workflow history from the beginning
       // and re-execute activities (which are idempotent via IdempotencyKey)
-      const result = await Promise.race([
+      const result = (await Promise.race([
         handle.result(),
         new Promise((_, reject) =>
           setTimeout(() => reject(new Error("Replay timed out after 120s")), 120000)
         ),
-      ]) as any;
+      ])) as { status: string };
 
       // Verify successful completion after replay
       expect(result).toBeDefined();
@@ -117,7 +117,7 @@ describe("M3 Integration: Temporal Replay Durability", () => {
 
       // Verify idempotency - no duplicate CIO rows
       const statusHandle = temporalClient.workflow.getHandle(replayWorkflowId);
-      const cioStatus = await statusHandle.query<{ cioCorpusRow: any }>("getCIOCorpusRow");
+      const cioStatus = await statusHandle.query<{ cioCorpusRow: Record<string, unknown> }>("getCIOCorpusRow");
       expect(cioStatus.cioCorpusRow).toBeDefined();
     });
 
@@ -153,12 +153,12 @@ describe("M3 Integration: Temporal Replay Durability", () => {
       });
 
       // Workflow should complete with CANCELLED status
-      const result = await Promise.race([
+      const result = (await Promise.race([
         handle.result(),
         new Promise((_, reject) =>
           setTimeout(() => reject(new Error("Cancel timed out after 60s")), 60000)
         ),
-      ]) as any;
+      ])) as { status: string };
 
       expect(result).toBeDefined();
       expect(result.status).toBe("CANCELLED");
@@ -184,19 +184,19 @@ describe("M3 Integration: Temporal Replay Durability", () => {
 
       // Wait for completion - if any activity heartbeat times out,
       // Temporal will retry with same idempotency key
-      const result = await Promise.race([
+      const result = (await Promise.race([
         handle.result(),
         new Promise((_, reject) =>
           setTimeout(() => reject(new Error("Workflow timed out after 120s")), 120000)
         ),
-      ]) as any;
+      ])) as { status: string };
 
       expect(result).toBeDefined();
       expect(result.status).toBe("COMPLETED");
 
       // Verify no duplicates in KG or CIO corpus
       const statusHandle = temporalClient.workflow.getHandle(heartbeatWorkflowId);
-      const cioStatus = await statusHandle.query<{ cioCorpusRow: any }>("getCIOCorpusRow");
+      const cioStatus = await statusHandle.query<{ cioCorpusRow: Record<string, unknown> }>("getCIOCorpusRow");
       expect(cioStatus.cioCorpusRow).toBeDefined();
     });
   }

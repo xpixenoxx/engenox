@@ -13,6 +13,7 @@ References: 13 §4 (corpus), 15 §3 (WORM signature), 26 §2.4 (integrity tags),
 26 §4 (foreign-change detector ships with loop), CLAUDE.md §8 (watchdog deny-list).
 """
 
+import contextlib
 import math
 import time
 import uuid
@@ -65,7 +66,7 @@ from engenox.measurement.quarantine.guard import ForeignChangeQuarantineGuard
 _idempotency_store: dict[str, float] = {}  # key -> expiry timestamp (unix)
 IDEMPOTENCY_TTL_SECONDS = 86400  # 24 hours
 
-# Tenant-scoped outcome, CIO corpus & quarantine stores (hydrated from local JSON durability when available)
+# Tenant-scoped outcome, CIO corpus & quarantine stores (local JSON when available)
 _local_store = MeasurementLocalStore(resolve_local_store_path())
 _raw_outcomes, _raw_corpus, _raw_quarantine = _local_store.load()
 _tenant_outcomes: dict[str, dict[str, "OutcomeResponse"]] = {}
@@ -75,7 +76,7 @@ _tenant_quarantine_queue: dict[str, dict[str, dict[str, Any]]] = dict(_raw_quara
 
 
 def clear_local_caches_for_postgres() -> None:
-    """Clear pre-loaded local-disk caches when Postgres is active so stale temp snapshots never shadow DB."""
+    """Clear pre-loaded local-disk caches when Postgres is active."""
     _tenant_outcomes.clear()
     _tenant_outcome_samples.clear()
     _tenant_corpus_rows.clear()
@@ -89,10 +90,8 @@ def _hydrate_local_outcomes() -> None:
         bucket = _tenant_outcomes.setdefault(tid, {})
         for oid, raw_payload in by_id.items():
             if isinstance(raw_payload, dict):
-                try:
+                with contextlib.suppress(Exception):
                     bucket[oid] = OutcomeResponse(**raw_payload)
-                except Exception:
-                    pass
 
 
 def _flush_local_store() -> None:
@@ -107,10 +106,8 @@ async def _persist_outcome(tenant_id: str, outcome: "OutcomeResponse") -> None:
     _flush_local_store()
     pool = get_active_db_pool()
     if pool is not None:
-        try:
+        with contextlib.suppress(Exception):
             await upsert_outcome_row(pool, tenant_id, outcome.model_dump())
-        except Exception:
-            pass
 
 
 async def _persist_quarantine(
@@ -122,15 +119,13 @@ async def _persist_quarantine(
     _flush_local_store()
     pool = get_active_db_pool()
     if pool is not None:
-        try:
+        with contextlib.suppress(Exception):
             await upsert_quarantine_row(pool, tenant_id, outcome_id, status, entry)
-        except Exception:
-            pass
 
 IDEMPOTENCY_KEY_REQUIRED = "Idempotency-Key header required (CLAUDE.md §8)"
 
 
-def _to_json_safe(obj: Any) -> Any:
+def _to_json_safe(obj: object) -> object:
     """Recursively convert numpy scalars into native Python primitives for Pydantic/JSON."""
     if isinstance(obj, np.bool_):
         return bool(obj)
@@ -158,34 +153,44 @@ def _build_contrarian_block(
     """Build mandatory candor caveats explaining when estimates may not hold (26 §4, §6)."""
     caveats: list[str] = []
     if quarantine_decision and not quarantine_decision.get("allowed", True):
+        reason = quarantine_decision.get("reason", "EWMA/CUSUM alert")
         caveats.append(
-            f"PERIOD INVALID — foreign change quarantined ({quarantine_decision.get('reason', 'EWMA/CUSUM alert')}). Do not attribute this window to the PR."
+            f"PERIOD INVALID — foreign change quarantined ({reason}). "
+            "Do not attribute this window to the PR."
         )
     if identification_strategy != "RCT_ELIGIBLE":
         caveats.append(
-            f"Identification is {identification_strategy} (non-randomized): unobserved market shifts across AI surfaces may confound lift."
+            f"Identification is {identification_strategy} (non-randomized): "
+            "unobserved market shifts across AI surfaces may confound lift."
         )
     if n_calibration < 30:
         caveats.append(
-            f"Preliminary finite-sample calibration (n={n_calibration} < 30): conformal interval is intentionally widened."
+            f"Preliminary finite-sample calibration (n={n_calibration} < 30): "
+            "conformal interval is intentionally widened."
         )
     if scm_result:
         rmse = scm_result.get("pre_fit_rmse")
         if scm_result.get("status") != "ok":
+            scm_reason = scm_result.get("reason", "insufficient pre-periods/donors")
             caveats.append(
-                f"SCM pre-fit fallback ({scm_result.get('reason', 'insufficient pre-periods/donors')}): counterfactual synthetic donor fit is unavailable."
+                f"SCM pre-fit fallback ({scm_reason}): "
+                "counterfactual synthetic donor fit is unavailable."
             )
         elif isinstance(rmse, int | float) and rmse > 0.05:
             caveats.append(
-                f"Elevated SCM pre-treatment RMSE ({rmse:.3f}): synthetic control imperfectly matched baseline trend."
+                f"Elevated SCM pre-treatment RMSE ({rmse:.3f}): "
+                "synthetic control imperfectly matched baseline trend."
             )
     if dml_result and dml_result.get("status") != "ok":
+        dml_reason = dml_result.get("reason", "insufficient covariates")
         caveats.append(
-            f"DML cross-fit fallback ({dml_result.get('reason', 'insufficient covariates')}): relying on single-estimator evidence only."
+            f"DML cross-fit fallback ({dml_reason}): "
+            "relying on single-estimator evidence only."
         )
     if not caveats:
         caveats.append(
-            "Model drift caveat: major upstream LLM release cycles can shift baseline citation rates outside the donor pool."
+            "Model drift caveat: major upstream LLM release cycles can shift "
+            "baseline citation rates outside the donor pool."
         )
     return caveats
 
@@ -705,7 +710,7 @@ async def write_corpus_batch(
     pool = get_active_db_pool()
     rows = []
     for req in body.rows:
-        # F3: Determine valid status from estimator integrity tags ('ok' | 'fallback' | 'infeasible')
+        # F3: Derive valid status from estimator integrity tags ('ok' | 'fallback' | 'infeasible')
         status = req.status
         integrity_tags = dict(req.integrity_tags)
         if "fallback_reason" in integrity_tags:
@@ -895,7 +900,10 @@ async def record_measurement(
             )
         else:
             delta = samples[-1] - samples[0]
-            series_se = max(0.02, float(pd.Series(samples, dtype=float).std(ddof=1) / (len(samples) ** 0.5)))
+            series_se = max(
+                0.02,
+                float(pd.Series(samples, dtype=float).std(ddof=1) / (len(samples) ** 0.5)),
+            )
             conf = apply_conformal_correction(
                 estimate=delta,
                 se=series_se,
@@ -1104,7 +1112,8 @@ def _evaluate_regret(
     if predicted_ci_low is not None and lift < predicted_ci_low:
         return (
             True,
-            f"Realized causal lift ({lift:+.4f}) fell below predicted CI lower bound ({predicted_ci_low:+.4f}).",
+            f"Realized causal lift ({lift:+.4f}) fell below predicted "
+            f"CI lower bound ({predicted_ci_low:+.4f}).",
         )
     return (False, None)
 
@@ -1180,7 +1189,7 @@ async def get_corpus_precedents(
     intervention_type: str | None = None,
     limit: int = 5,
 ) -> dict[str, Any]:
-    """Retrieve Panel 4 signed CIO Corpus precedents with honest small-N disclosure (19 §3, 26 §4)."""
+    """Retrieve Panel 4 signed CIO Corpus precedents with honest disclosure (19 §3, 26 §4)."""
     tenant_id = await _tenant_id_from_request(request)
     safe_limit = max(1, min(limit, 20))
 
@@ -1225,7 +1234,9 @@ async def get_corpus_precedents(
             "the CI is wider than our average."
         )
     else:
-        disclosure = f"Forecast rests on {prior_count} comparable signed CIO corpus priors on your segment."
+        disclosure = (
+            f"Forecast rests on {prior_count} comparable signed CIO corpus priors on your segment."
+        )
 
     lifts = [float(r["lift"]) for r in matched_rows if isinstance(r.get("lift"), int | float)]
     lows = [
@@ -1346,7 +1357,9 @@ async def execute_regret_rollback_saga(
         if matched_outcome.foreign_change_status >= 2 or "QUARANTINED" in outcome_status:
             raise HTTPException(
                 status_code=409,
-                detail="Cannot trigger regret-rollback on a foreign-change quarantined window (12 §8).",
+                detail=(
+                    "Cannot trigger regret-rollback on a foreign-change quarantined window (12 §8)."
+                ),
             )
 
     rollback_result = await _trigger_action_regret_rollback(
@@ -1503,6 +1516,7 @@ async def review_quarantined_window(
     signing_key_pem = _get_or_create_local_dev_signing_key_pem()
     pub_hex = public_key_hex_from_private_pem(signing_key_pem)
     tags = dict(q_entry.get("integrity_tags") or {})
+    tags["outcome_id"] = outcome_id
     tags["quarantine_status"] = updated_decision.status.value
     tags["quarantine_reason"] = updated_decision.reason
     tags["human_override_justification"] = justification
@@ -1940,6 +1954,7 @@ async def run_measurement_pipeline(
         estimator_label = (
             "scm+dml" if (scm_ok and dml_ok) else ("scm" if scm_ok else "dml")
         )
+        combined_tags["outcome_id"] = outcome_id
 
         signed_row = await create_signed_corpus_row(
             intervention_id=body.intervention_id,
@@ -2026,21 +2041,29 @@ async def run_measurement_pipeline(
     if not quarantine_allowed:
         outcome_status = "PERIOD_INVALID_QUARANTINED"
         fc_status_int = 2
+        q_reason = (quarantine_decision or {}).get("reason", "EWMA/CUSUM alert")
         candor_microcopy = (
-            f"PERIOD INVALID — foreign change quarantined ({(quarantine_decision or {}).get('reason', 'EWMA/CUSUM alert')}); excluded from CIO Corpus"
+            f"PERIOD INVALID — foreign change quarantined ({q_reason}); excluded from CIO Corpus"
         )
     elif corpus_written:
         outcome_status = "VERIFIED_SIGNED"
-        fc_status_int = 1 if (foreign_change_result or {}).get("combined_signal") == "WARNING" else 0
+        sig_warn = (foreign_change_result or {}).get("combined_signal") == "WARNING"
+        fc_status_int = 1 if sig_warn else 0
         candor_microcopy = (
-            f"preliminary — calibration in flight (n={n_calibration}, split-conformal alpha={settings.conformal_alpha}, Ed25519 signed)"
+            f"preliminary — calibration in flight (n={n_calibration}, "
+            f"split-conformal alpha={settings.conformal_alpha}, Ed25519 signed)"
             if n_calibration < settings.conformal_min_calibration
-            else f"calibrated conformal window (n={n_calibration}, alpha={settings.conformal_alpha}, Ed25519 signed)"
+            else (
+                f"calibrated conformal window (n={n_calibration}, "
+                f"alpha={settings.conformal_alpha}, Ed25519 signed)"
+            )
         )
     else:
         outcome_status = "FALLBACK_UNVERIFIED"
         fc_status_int = 0
-        candor_microcopy = "estimator fallback — insufficient pre-periods or covariates; CI kept preliminary"
+        candor_microcopy = (
+            "estimator fallback — insufficient pre-periods or covariates; CI kept preliminary"
+        )
 
     point_val = float(lift) if lift is not None else 0.0
     ci_l_val = float(ci_lower) if ci_lower is not None else point_val - 0.1

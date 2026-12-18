@@ -18,7 +18,8 @@ export default function TermsPage() {
       <article className="max-w-4xl mx-auto px-4 py-16 sm:px-6 lg:px-8">
         <header className="mb-12 text-center">
           <Link href="/" className="inline-flex items-center gap-2 text-brand font-bold text-heading-xl mb-6">
-            <svg className="h-8 w-8" viewBox="0 0 32 32" fill="none">
+            <svg className="h-8 w-8" viewBox="0 0 32 32" fill="none" role="img" aria-label="Engenox">
+              <title>Engenox</title>
               <rect width="32" height="32" rx="8" fill="currentColor"/>
               <path d="M8 16h16M16 8v16" stroke="white" strokeWidth="2.5" strokeLinecap="round"/>
             </svg>

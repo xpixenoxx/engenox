@@ -32,6 +32,7 @@ __all__ = [
     "estimate_dml",
     "ConformalInterval",
     "apply_conformal_correction",
+    "split_conformal_interval",
     "DetectorSignal",
     "EwmaState",
     "CusumState",

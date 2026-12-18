@@ -88,12 +88,18 @@ describe("M3 Integration: AtlasCycle Dry-Run Against Golden Fixtures", () => {
       });
 
       // Wait for completion with timeout
-      const result = await Promise.race([
+      const result = (await Promise.race([
         handle.result(),
         new Promise((_, reject) =>
           setTimeout(() => reject(new Error("Workflow timed out after 120s")), 120000)
         ),
-      ]) as any;
+      ])) as {
+        status: string;
+        perceptionResult: { assertions: unknown[]; traceId: string };
+        decisionResult: { interventions: unknown[]; traceId: string };
+        actionResult: { proposedInterventions: unknown[] };
+        measurementResult: { cioCorpusRow: Record<string, unknown> };
+      };
 
       // Verify the workflow completed successfully
       expect(result).toBeDefined();
@@ -124,7 +130,7 @@ describe("M3 Integration: AtlasCycle Dry-Run Against Golden Fixtures", () => {
       // Query the workflow for the final CIO row
       const handle = temporalClient.workflow.getHandle(WORKFLOW_ID);
       const status = await handle.query<{
-        cioCorpusRow: any;
+        cioCorpusRow: Record<string, unknown>;
       }>("getCIOCorpusRow");
 
       expect(status.cioCorpusRow).toBeDefined();
@@ -238,12 +244,12 @@ describe("M3 Integration: Temporal Replay Durability", () => {
       });
 
       // Wait for workflow to complete via replay
-      const result = await Promise.race([
+      const result = (await Promise.race([
         handle.result(),
         new Promise((_, reject) =>
           setTimeout(() => reject(new Error("Replay timed out after 120s")), 120000)
         ),
-      ]) as any;
+      ])) as { status: string };
 
       // Verify successful completion after replay
       expect(result).toBeDefined();
@@ -251,7 +257,7 @@ describe("M3 Integration: Temporal Replay Durability", () => {
 
       // Verify idempotency - no duplicate CIO rows
       const statusHandle = temporalClient.workflow.getHandle(replayWorkflowId);
-      const cioStatus = await statusHandle.query<{ cioCorpusRow: any }>("getCIOCorpusRow");
+      const cioStatus = await statusHandle.query<{ cioCorpusRow: Record<string, unknown> }>("getCIOCorpusRow");
       expect(cioStatus.cioCorpusRow).toBeDefined();
     });
   }

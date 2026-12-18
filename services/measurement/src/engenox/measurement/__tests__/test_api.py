@@ -397,19 +397,25 @@ class TestBatchCorpusWrite:
 
 
 class TestPipelineAndQuarantineReview:
-    """Tests for Step 4 full SCM/DML/Conformal/EWMA-CUSUM pipeline, Ed25519 CIO corpus, and quarantine review."""
+    """Tests for Step 4 SCM/DML/Conformal/EWMA-CUSUM pipeline, corpus, and quarantine review."""
 
     def _build_pipeline_payload(self, idem_key: str, foreign_shock: bool) -> dict:
         pre_dates = [f"2026-02-{i:02d}T00:00:00Z" for i in range(1, 11)]
         post_dates = [f"2026-02-{i:02d}T00:00:00Z" for i in range(11, 21)]
 
         treated_pre = [{"timestamp": d, "value": 0.40 + 0.01 * i} for i, d in enumerate(pre_dates)]
-        treated_post = [{"timestamp": d, "value": 0.65 + 0.01 * i} for i, d in enumerate(post_dates)]
+        treated_post = [
+            {"timestamp": d, "value": 0.65 + 0.01 * i} for i, d in enumerate(post_dates)
+        ]
 
         ctrl_a_pre = [{"timestamp": d, "value": 0.39 + 0.01 * i} for i, d in enumerate(pre_dates)]
-        ctrl_a_post = [{"timestamp": d, "value": 0.49 + 0.005 * i} for i, d in enumerate(post_dates)]
+        ctrl_a_post = [
+            {"timestamp": d, "value": 0.49 + 0.005 * i} for i, d in enumerate(post_dates)
+        ]
         ctrl_b_pre = [{"timestamp": d, "value": 0.41 + 0.01 * i} for i, d in enumerate(pre_dates)]
-        ctrl_b_post = [{"timestamp": d, "value": 0.50 + 0.005 * i} for i, d in enumerate(post_dates)]
+        ctrl_b_post = [
+            {"timestamp": d, "value": 0.50 + 0.005 * i} for i, d in enumerate(post_dates)
+        ]
 
         fc_series = []
         for i in range(20):
@@ -601,8 +607,8 @@ class TestRegretRollbackAndCorpusPrecedents:
         idem_key = f"idem-regret-neg-{uuid.uuid4().hex[:8]}"
         calls: list[dict[str, Any]] = []
 
-        async def fake_rollback(**kwargs: Any) -> dict[str, Any]:
-            calls.append(kwargs)
+        async def fake_rollback(**kwargs: object) -> dict[str, Any]:
+            calls.append(dict(kwargs))
             return {
                 "triggered": True,
                 "executed": True,
@@ -616,9 +622,13 @@ class TestRegretRollbackAndCorpusPrecedents:
 
         # Pre-period stable (~0.50), post-period drops (-0.25) while controls stay flat (~0.50)
         timestamps = [f"2026-02-{day:02d}T00:00:00Z" for day in range(1, 13)]
-        treated_pre = [{"timestamp": timestamps[i], "value": 0.50 + 0.005 * (i % 2)} for i in range(8)]
+        treated_pre = [
+            {"timestamp": timestamps[i], "value": 0.50 + 0.005 * (i % 2)} for i in range(8)
+        ]
         treated_post = [{"timestamp": timestamps[i], "value": 0.25} for i in range(8, 12)]
-        ctrl_pre_a = [{"timestamp": timestamps[i], "value": 0.50 + 0.004 * (i % 2)} for i in range(8)]
+        ctrl_pre_a = [
+            {"timestamp": timestamps[i], "value": 0.50 + 0.004 * (i % 2)} for i in range(8)
+        ]
         ctrl_post_a = [{"timestamp": timestamps[i], "value": 0.50} for i in range(8, 12)]
         ctrl_pre_b = [{"timestamp": timestamps[i], "value": 0.51} for i in range(8)]
         ctrl_post_b = [{"timestamp": timestamps[i], "value": 0.51} for i in range(8, 12)]
@@ -635,7 +645,14 @@ class TestRegretRollbackAndCorpusPrecedents:
                     "treatment_start_index": 8,
                     "dml_outcome": [0.25, 0.24, 0.50, 0.51, 0.25, 0.50],
                     "dml_treatment": [1, 1, 0, 0, 1, 0],
-                    "dml_covariates": [[0.5, 0.1], [0.5, 0.2], [0.5, 0.1], [0.5, 0.2], [0.5, 0.1], [0.5, 0.2]],
+                    "dml_covariates": [
+                        [0.5, 0.1],
+                        [0.5, 0.2],
+                        [0.5, 0.1],
+                        [0.5, 0.2],
+                        [0.5, 0.1],
+                        [0.5, 0.2],
+                    ],
                     "surface": "GEMINI",
                     "idempotency_key": idem_key,
                 },
@@ -677,8 +694,8 @@ class TestRegretRollbackAndCorpusPrecedents:
         idem_key = f"idem-quar-guard-{uuid.uuid4().hex[:8]}"
         calls: list[dict[str, Any]] = []
 
-        async def fake_rollback(**kwargs: Any) -> dict[str, Any]:
-            calls.append(kwargs)
+        async def fake_rollback(**kwargs: object) -> dict[str, Any]:
+            calls.append(dict(kwargs))
             return {"triggered": True, "executed": True}
 
         monkeypatch.setattr(routes, "_trigger_action_regret_rollback", fake_rollback)  # type: ignore[attr-defined]
@@ -707,7 +724,14 @@ class TestRegretRollbackAndCorpusPrecedents:
                     "treatment_start_index": 8,
                     "dml_outcome": [0.20, 0.21, 0.50, 0.50, 0.20, 0.50],
                     "dml_treatment": [1, 1, 0, 0, 1, 0],
-                    "dml_covariates": [[0.5, 0.1], [0.5, 0.2], [0.5, 0.1], [0.5, 0.2], [0.5, 0.1], [0.5, 0.2]],
+                    "dml_covariates": [
+                        [0.5, 0.1],
+                        [0.5, 0.2],
+                        [0.5, 0.1],
+                        [0.5, 0.2],
+                        [0.5, 0.1],
+                        [0.5, 0.2],
+                    ],
                     "foreign_change_series": fc_series,
                     "idempotency_key": idem_key,
                 },
@@ -754,11 +778,17 @@ class TestRegretRollbackAndCorpusPrecedents:
         idem_key = f"idem-drill-{uuid.uuid4().hex[:8]}"
         timestamps = [f"2026-03-{day:02d}T00:00:00Z" for day in range(1, 13)]
         treated_pre = [{"timestamp": timestamps[i], "value": 0.40 + 0.01 * i} for i in range(8)]
-        treated_post = [{"timestamp": timestamps[i], "value": 0.65 + 0.01 * i} for i in range(8, 12)]
+        treated_post = [
+            {"timestamp": timestamps[i], "value": 0.65 + 0.01 * i} for i in range(8, 12)
+        ]
         ctrl_pre_a = [{"timestamp": timestamps[i], "value": 0.39 + 0.01 * i} for i in range(8)]
-        ctrl_post_a = [{"timestamp": timestamps[i], "value": 0.47 + 0.005 * i} for i in range(8, 12)]
+        ctrl_post_a = [
+            {"timestamp": timestamps[i], "value": 0.47 + 0.005 * i} for i in range(8, 12)
+        ]
         ctrl_pre_b = [{"timestamp": timestamps[i], "value": 0.41 + 0.01 * i} for i in range(8)]
-        ctrl_post_b = [{"timestamp": timestamps[i], "value": 0.49 + 0.005 * i} for i in range(8, 12)]
+        ctrl_post_b = [
+            {"timestamp": timestamps[i], "value": 0.49 + 0.005 * i} for i in range(8, 12)
+        ]
         fc_series = [{"timestamp": timestamps[i], "value": 100.0} for i in range(12)]
 
         with TestClient(app) as client:

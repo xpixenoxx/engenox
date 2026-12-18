@@ -77,6 +77,7 @@ export function IntegrityDot({ integrity, size = 8, className }: IntegrityDotPro
   };
   return (
     <span
+      role="img"
       className={clsx('inline-block rounded-full', colors[integrity], className)}
       style={{ width: size, height: size }}
       aria-label={`Integrity: ${integrity}`}

@@ -88,7 +88,7 @@ async def main() -> int:
         await conn.close()
 
         divergence = compute_divergence(canary_lift, control_lift)
-        print(f"\n📊 Results:")
+        print("\n📊 Results:")
         print(f"   Canary lift (dial=propose): {canary_lift:.4f}")
         print(f"   Control lift (dial=control): {control_lift:.4f}")
         print(f"   Divergence: {divergence:.2%} (threshold: {args.threshold:.0%})")

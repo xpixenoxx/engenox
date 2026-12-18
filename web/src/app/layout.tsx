@@ -126,25 +126,23 @@ export default function RootLayout({
             <Toaster />
           </Providers>
         </AuthProvider>
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{
-            __html: JSON.stringify({
-              '@context': 'https://schema.org',
-              '@type': 'SoftwareApplication',
-              name: 'Engenox',
-              applicationCategory: 'BusinessApplication',
-              operatingSystem: 'Cloud',
-              offers: {
-                '@type': 'Offer',
-                price: '129',
-                priceCurrency: 'USD',
-                availability: 'https://schema.org/InStock',
-              },
-              description: 'AI Brand Presence & Verified Fixes — Perceive, diagnose, and propose verified fixes for your brand.',
-            }),
-          }}
-        />
+        <script type="application/ld+json">
+          {JSON.stringify({
+            '@context': 'https://schema.org',
+            '@type': 'SoftwareApplication',
+            name: 'Engenox',
+            applicationCategory: 'BusinessApplication',
+            operatingSystem: 'Cloud',
+            offers: {
+              '@type': 'Offer',
+              price: '129',
+              priceCurrency: 'USD',
+              availability: 'https://schema.org/InStock',
+            },
+            description:
+              'AI Brand Presence & Verified Fixes — Perceive, diagnose, and propose verified fixes for your brand.',
+          })}
+        </script>
       </body>
     </html>
   );

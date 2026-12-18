@@ -786,11 +786,16 @@ function QueriesSettings({
                 No custom buyer queries configured yet. Add one above or apply a template below.
               </p>
             ) : (
-              queries.map((q, idx) => (
-                <div
-                  key={`${idx}-${q}`}
-                  className="flex flex-wrap items-center justify-between gap-3 p-3.5 bg-surface-muted/50 rounded-lg border border-border/50"
-                >
+              (() => {
+                const seen = new Map<string, number>();
+                return queries.map((q, idx) => {
+                  const occ = (seen.get(q) ?? 0) + 1;
+                  seen.set(q, occ);
+                  return (
+                    <div
+                      key={`${q}#${occ}`}
+                      className="flex flex-wrap items-center justify-between gap-3 p-3.5 bg-surface-muted/50 rounded-lg border border-border/50"
+                    >
                   <div className="flex-1 min-w-0">
                     {editingIdx === idx ? (
                       <div className="flex items-center gap-2">
@@ -868,7 +873,9 @@ function QueriesSettings({
                     </div>
                   )}
                 </div>
-              ))
+                  );
+                });
+              })()
             )}
           </div>
         </PanelSection>
@@ -2412,8 +2419,9 @@ function IntegrationsSettings({
                     <div className="pt-3 border-t border-border/50 text-body-xs space-y-3">
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                         <div>
-                          <label className="block text-body-xs font-medium text-text mb-1">Provider</label>
+                          <label htmlFor="cms-provider-select" className="block text-body-xs font-medium text-text mb-1">Provider</label>
                           <select
+                            id="cms-provider-select"
                             value={cmsProviderInput}
                             onChange={(e) => setCmsProviderInput(e.target.value)}
                             className="w-full h-9 rounded-md border border-border bg-surface px-2.5 text-body-sm text-text"

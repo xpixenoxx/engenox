@@ -230,7 +230,9 @@ class TestThreeSinksReconciliation:
     @pytest_asyncio.fixture(autouse=True)
     async def setup_teardown(self, pg_conn, ch_client, r2_client):
         if ch_client is None or r2_client is None:
-            pytest.skip("Three-sinks reconciliation requires ClickHouse and R2 (not available locally)")
+            pytest.skip(
+                "Three-sinks reconciliation requires ClickHouse and R2 (not available locally)"
+            )
         rows = generate_test_rows(10)
         bucket = os.getenv("R2_TEST_BUCKET", "engenox-corpus-test")
 

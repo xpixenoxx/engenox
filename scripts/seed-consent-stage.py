@@ -7,10 +7,9 @@ Cites: M7 T02; 16 §3 (consent ledger); 26 §4 (RCT_ELIGIBLE cohort).
 """
 
 import argparse
+import asyncio
 import os
 import sys
-import uuid
-from datetime import datetime, timezone
 
 import asyncpg
 
@@ -104,7 +103,7 @@ async def verify(conn: asyncpg.Connection) -> None:
     total = await conn.fetchval("SELECT COUNT(*) FROM consents")
     granted = await conn.fetchval("SELECT COUNT(*) FROM consents WHERE status = 'GRANTED'")
     rct = await conn.fetchval("SELECT COUNT(*) FROM consents WHERE rct_eligible = true")
-    print(f"\n📊 Verification:")
+    print("\n📊 Verification:")
     print(f"   Total consents: {total}")
     print(f"   Granted: {granted}")
     print(f"   RCT_ELIGIBLE: {rct}")

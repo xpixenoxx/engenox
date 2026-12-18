@@ -204,7 +204,9 @@ class TestForeignChangeDetector:
         drift = [100 + i * 0.5 + np.random.normal(0, 0.5) for i in range(50)]
         series = pd.Series(drift)
 
-        result = detect_foreign_change(series, ewma_threshold=3.0, cusum_threshold=3.0, cusum_drift=0.3)
+        result = detect_foreign_change(
+            series, ewma_threshold=3.0, cusum_threshold=3.0, cusum_drift=0.3
+        )
 
         assert result.combined_signal in (DetectorSignal.WARNING, DetectorSignal.ALERT)
         assert result.cusum.signal in (DetectorSignal.WARNING, DetectorSignal.ALERT)

@@ -311,6 +311,12 @@ function CompetitorsInputPanel({
     onChange(next);
   };
 
+  const competitorRows = competitors.map((comp, idx) => ({
+    slotKey: `competitor-slot-${idx + 1}`,
+    comp,
+    idx,
+  }));
+
   return (
     <Panel variant="outlined" density="comfortable">
       <PanelSection
@@ -318,8 +324,8 @@ function CompetitorsInputPanel({
         description="Optional — persisted to your Knowledge Graph for comparison queries & citation gap analysis"
       >
         <div className="space-y-3">
-          {competitors.map((comp, idx) => (
-            <div key={idx} className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {competitorRows.map(({ slotKey, comp, idx }) => (
+            <div key={slotKey} className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <Input
                 label={`Competitor ${idx + 1} Name`}
                 value={comp.name}
@@ -391,6 +397,12 @@ function QueriesStep({
     },
   ];
 
+  const queryRows = data.map((query, i) => ({
+    rowKey: `onboarding-query-${i + 1}`,
+    query,
+    i,
+  }));
+
   return (
     <>
       <Panel variant="outlined" density="comfortable">
@@ -399,10 +411,10 @@ function QueriesStep({
           description="Questions your buyers ask AI systems. Enter at least 1 complete question (min 10 chars, 3 words)."
         >
           <div className="space-y-4">
-            {data.map((query, i) => {
+            {queryRows.map(({ rowKey, query, i }) => {
               const itemErr = showAllErrors || touched[i] ? validation.itemErrors[i] : undefined;
               return (
-                <div key={i} className="flex items-start gap-3">
+                <div key={rowKey} className="flex items-start gap-3">
                   <span className="text-body-xs text-text-muted font-mono w-6 pt-3">
                     {i + 1}.
                   </span>

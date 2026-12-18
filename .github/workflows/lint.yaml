@@ -45,5 +45,9 @@ jobs:
       - name: Ruff (the Python lint — ADR-0001; respects .gitignore so generated/ is skipped)
         run: uv run ruff check .
 
+      - name: generate contracts (Go codegen for golangci-lint)
+        working-directory: pkg/contracts
+        run: pnpm gen
+
       - name: golangci-lint (the Go lint + depguard direction-lint — 29 §6; .golangci.yaml)
         run: golangci-lint run --config .golangci.yaml ./pkg/contracts/...   # the root `lint:go` script.

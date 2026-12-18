@@ -22,8 +22,21 @@ const transport = createConnectTransport({
   httpVersion: "1.1",
 });
 
-// Cast to any: ConnectRPC v1 createClient can't infer methods from codegenv2 GenService
-export const perceptionClient: any = createClient(PerceptionService, transport);
+interface TemporalPerceptionRpcClient {
+  probeSurface(
+    req: { tenantId: string; surface: number; idempotencyKey: string },
+    opts?: { headers?: Record<string, string> },
+  ): Promise<ProbeSurfaceResponse>;
+  assert(
+    req: { node: Record<string, unknown>; idempotencyKey: string },
+    opts?: { headers?: Record<string, string> },
+  ): Promise<{ eventId: string }>;
+}
+
+export const perceptionClient = createClient(
+  PerceptionService as unknown as Parameters<typeof createClient>[0],
+  transport,
+) as unknown as TemporalPerceptionRpcClient;
 
 export interface ProbeSurfaceInput {
   tenantId: string;
@@ -62,7 +75,7 @@ export async function probeSurface(input: ProbeSurfaceInput): Promise<ProbeSurfa
         gscResponseId: `fallback-${input.idempotencyKey}`,
         probedAt: new Date().toISOString(),
       };
-      return fallbackObj as any;
+      return fallbackObj as unknown as ProbeSurfaceResponse;
     }
     throw error;
   }
@@ -242,7 +255,7 @@ export async function assertNode(input: AssertNodeInput): Promise<{ eventId: str
     const nodeTenantId = (input.node as { tenantId?: string })?.tenantId ?? "";
     const response = await perceptionClient.assert(
       {
-        node: input.node as any,
+        node: input.node as Record<string, unknown>,
         idempotencyKey: input.idempotencyKey,
       },
       nodeTenantId ? { headers: { "x-tenant-id": nodeTenantId } } : undefined,

@@ -1,4 +1,3 @@
-// design-system/.changeset/config.json
 {
   "$schema": "https://unpkg.com/@changesets/config@3.0.0/schema.json",
   "changelog": "@changesets/cli/changelog",

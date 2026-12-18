@@ -201,7 +201,8 @@ async def write_corpus_row(
             tenant_uuid,
         )
         await conn.execute(
-            "INSERT INTO public.tenants (id, name) VALUES ($1::uuid, $2) ON CONFLICT (id) DO NOTHING",
+            "INSERT INTO public.tenants (id, name) VALUES ($1::uuid, $2)"
+            " ON CONFLICT (id) DO NOTHING",
             tenant_uuid,
             row.tenant_id,
         )
@@ -288,7 +289,10 @@ async def init_optional_db_pool() -> asyncpg.Pool | None:
         _db_pool = await asyncio.wait_for(get_db_pool(), timeout=8.0)
         return _db_pool
     except Exception as exc:
-        logger.warning("Postgres pool unavailable at startup; corpus writes stay unpersisted: %s", exc)
+        logger.warning(
+            "Postgres pool unavailable at startup; corpus writes stay unpersisted: %s",
+            exc,
+        )
         _db_pool = None
         return None
 
@@ -432,7 +436,8 @@ async def upsert_outcome_row(
     async with pool.acquire() as conn, conn.transaction():
         await conn.execute("SELECT set_config('app.tenant_id', $1, true)", tenant_uuid)
         await conn.execute(
-            "INSERT INTO public.tenants (id, name) VALUES ($1::uuid, $2) ON CONFLICT (id) DO NOTHING",
+            "INSERT INTO public.tenants (id, name) VALUES ($1::uuid, $2)"
+            " ON CONFLICT (id) DO NOTHING",
             tenant_uuid,
             tenant_id,
         )
@@ -473,7 +478,9 @@ async def get_outcome_row(
     async with pool.acquire() as conn, conn.transaction():
         await conn.execute("SELECT set_config('app.tenant_id', $1, true)", tenant_uuid)
         raw = await conn.fetchval(
-            "SELECT payload::text FROM public.measurement_outcomes WHERE outcome_id = $1",
+            "SELECT payload::text FROM public.measurement_outcomes"
+            " WHERE tenant_id = $1::uuid AND outcome_id = $2",
+            tenant_uuid,
             outcome_id,
         )
         if not raw:
@@ -496,9 +503,11 @@ async def list_outcome_rows(
             """
             SELECT payload::text AS payload
             FROM public.measurement_outcomes
+            WHERE tenant_id = $1::uuid
             ORDER BY created_at DESC
-            LIMIT $1 OFFSET $2
+            LIMIT $2 OFFSET $3
             """,
+            tenant_uuid,
             limit,
             offset,
         )
@@ -520,9 +529,11 @@ async def list_corpus_rows_db(
                    status, integrity_tags::text, foreign_change_tags::text, estimated_at,
                    canonical_json, encode(signature, 'hex') AS signature_hex
             FROM measurement.cio_corpus
+            WHERE tenant_id = $1::uuid
             ORDER BY estimated_at DESC
-            LIMIT $1
+            LIMIT $2
             """,
+            tenant_uuid,
             limit,
         )
         out: list[dict[str, Any]] = []
@@ -530,10 +541,13 @@ async def list_corpus_rows_db(
             integrity = json.loads(r["integrity_tags"]) if r["integrity_tags"] else {}
             fc_tags = json.loads(r["foreign_change_tags"]) if r["foreign_change_tags"] else None
             canonical_json = r["canonical_json"] or ""
-            payload_hash = sha256(canonical_json.encode("utf-8")).hexdigest() if canonical_json else None
+            payload_hash = (
+                sha256(canonical_json.encode("utf-8")).hexdigest() if canonical_json else None
+            )
             out.append(
                 {
                     "row_id": r["id"],
+                    "outcome_id": integrity.get("outcome_id") or r["id"],
                     "intervention_id": r["intervention_id"],
                     "tenant_id": tenant_id,
                     "estimator": r["estimator"],
@@ -567,18 +581,21 @@ async def upsert_quarantine_row(
     status: str,
     payload: dict[str, Any],
 ) -> None:
-    """Persist quarantined measurement window state into RLS-scoped public.measurement_quarantine."""
+    """Persist quarantined measurement window in RLS-scoped public.measurement_quarantine."""
     tenant_uuid = normalize_tenant_uuid(tenant_id)
     async with pool.acquire() as conn, conn.transaction():
         await conn.execute("SELECT set_config('app.tenant_id', $1, true)", tenant_uuid)
         await conn.execute(
-            "INSERT INTO public.tenants (id, name) VALUES ($1::uuid, $2) ON CONFLICT (id) DO NOTHING",
+            "INSERT INTO public.tenants (id, name) VALUES ($1::uuid, $2)"
+            " ON CONFLICT (id) DO NOTHING",
             tenant_uuid,
             tenant_id,
         )
         await conn.execute(
             """
-            INSERT INTO public.measurement_quarantine (outcome_id, tenant_id, status, payload, updated_at)
+            INSERT INTO public.measurement_quarantine (
+                outcome_id, tenant_id, status, payload, updated_at
+            )
             VALUES ($1, $2::uuid, $3, $4::jsonb, now())
             ON CONFLICT (outcome_id) DO UPDATE SET
                 status = EXCLUDED.status,
@@ -604,8 +621,10 @@ async def list_quarantine_rows(
             """
             SELECT payload::text AS payload
             FROM public.measurement_quarantine
+            WHERE tenant_id = $1::uuid
             ORDER BY created_at DESC
-            """
+            """,
+            tenant_uuid,
         )
         return [json.loads(r["payload"]) for r in rows if r.get("payload")]
 
@@ -620,7 +639,9 @@ async def get_quarantine_row(
     async with pool.acquire() as conn, conn.transaction():
         await conn.execute("SELECT set_config('app.tenant_id', $1, true)", tenant_uuid)
         raw = await conn.fetchval(
-            "SELECT payload::text FROM public.measurement_quarantine WHERE outcome_id = $1",
+            "SELECT payload::text FROM public.measurement_quarantine"
+            " WHERE tenant_id = $1::uuid AND outcome_id = $2",
+            tenant_uuid,
             outcome_id,
         )
         if not raw:

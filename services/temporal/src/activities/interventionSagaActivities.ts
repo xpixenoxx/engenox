@@ -4,7 +4,7 @@
 
 import { create } from "@bufbuild/protobuf";
 import { decide, type DialAction } from "@engenox/cedar/cedar";
-import { InterventionParamsSchema } from "@engenox/contracts/entity/v1/intervention";
+import { InterventionParamsSchema, type InterventionParams } from "@engenox/contracts/entity/v1/intervention";
 import { DiffReviewResultSchema } from "@engenox/contracts/service/v1/action";
 import { proposeIntervention } from "../client/actionClient.js";
 
@@ -217,7 +217,9 @@ export async function createGitHubPr(input: {
 }): Promise<{ proposalId: string; prUrl: string }> {
   const inner = input.params as { params?: { case?: string; value?: unknown }; conflictId?: string };
   const paramsProto = inner.params
-    ? create(InterventionParamsSchema, { params: inner.params as any })
+    ? create(InterventionParamsSchema, {
+        params: inner.params as InterventionParams["params"],
+      })
     : create(InterventionParamsSchema, {
         params: { case: "contentBrief", value: JSON.stringify(input.params) },
       });

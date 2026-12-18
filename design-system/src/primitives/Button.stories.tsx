@@ -101,7 +101,7 @@ export const Disabled: Story = {
 export const AsChild: Story = {
   args: {
     asChild: true,
-    children: <a href="#">Link as Button</a>,
+    children: <a href="https://engenox.example/docs">Link as Button</a>,
   },
 };
 

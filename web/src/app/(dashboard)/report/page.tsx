@@ -902,8 +902,8 @@ export default function ReportPage() {
 
         {contrarianOpen && (
           <ul className="mt-3 pt-3 border-t border-border space-y-1.5 text-body-sm text-text-muted list-disc list-inside">
-            {contrarianCaveats.map((caveat, i) => (
-              <li key={`contrarian-${i}`}>{caveat}</li>
+            {contrarianCaveats.map((caveat) => (
+              <li key={caveat}>{caveat}</li>
             ))}
           </ul>
         )}
@@ -1012,7 +1012,7 @@ export default function ReportPage() {
               : `Real chronological live_api cycles for ${activeBrand.name} with Wilson 90% CI band`
           }
           actions={
-            <div className="flex items-center gap-1" role="group" aria-label="Trajectory window view">
+            <fieldset className="flex items-center gap-1 border-0 p-0 m-0 min-w-0" aria-label="Trajectory window view">
               <Button
                 variant={trajectoryView === 'auto' ? 'secondary' : 'ghost'}
                 size="sm"
@@ -1036,7 +1036,7 @@ export default function ReportPage() {
                   SCM Counterfactual
                 </Button>
               )}
-            </div>
+            </fieldset>
           }
         >
           {chartData.points.length > 0 ? (
@@ -1257,11 +1257,18 @@ export default function ReportPage() {
                     {selectedProvenance.citedSources &&
                     selectedProvenance.citedSources.length > 0 ? (
                       <ul className="space-y-1 font-mono text-text-muted max-h-24 overflow-y-auto">
-                        {selectedProvenance.citedSources.map((src, idx) => (
-                          <li key={`src-${idx}`} className="truncate">
-                            {src}
-                          </li>
-                        ))}
+                        {(() => {
+                          const seen = new Map<string, number>();
+                          return selectedProvenance.citedSources.map((src) => {
+                            const occ = (seen.get(src) ?? 0) + 1;
+                            seen.set(src, occ);
+                            return (
+                              <li key={`${src}#${occ}`} className="truncate">
+                                {src}
+                              </li>
+                            );
+                          });
+                        })()}
                       </ul>
                     ) : (
                       <p className="text-text-muted">No sources cited in this answer.</p>

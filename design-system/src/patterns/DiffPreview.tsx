@@ -182,11 +182,15 @@ function FileDiffUnified({ diff, showLineNumbers, maxLines }: { diff: FileDiff; 
   }
 
   let totalLines = 0;
-  const allLines: (DiffLine & { hunkIndex: number })[] = [];
+  const allLines: (DiffLine & { hunkIndex: number; rowKey: string })[] = [];
   diff.hunks.forEach((hunk, hunkIndex) => {
-    hunk.lines.forEach((line) => {
+    hunk.lines.forEach((line, lineIdx) => {
       if (totalLines < maxLines) {
-        allLines.push({ ...line, hunkIndex });
+        allLines.push({
+          ...line,
+          hunkIndex,
+          rowKey: `${hunkIndex}-${lineIdx}-${line.type}-${line.lineNumber?.old ?? 'n'}-${line.lineNumber?.new ?? 'n'}`,
+        });
         totalLines++;
       }
     });
@@ -208,8 +212,8 @@ function FileDiffUnified({ diff, showLineNumbers, maxLines }: { diff: FileDiff; 
       <div className="max-h-[400px] overflow-y-auto">
         <table className="w-full border-collapse text-left">
           <tbody>
-            {allLines.map((line, i) => (
-              <tr key={i} className={lineClassName(line.type)}>
+            {allLines.map((line) => (
+              <tr key={line.rowKey} className={lineClassName(line.type)}>
                 {showLineNumbers && (
                   <>
                     <td className={clsx('w-16 pr-3 text-right text-text-muted border-r border-border/50 select-none', line.lineNumber?.old ? '' : 'empty')}>
@@ -243,26 +247,31 @@ function FileDiffSplit({ diff, showLineNumbers, maxLines }: { diff: FileDiff; sh
     );
   }
 
-  type SplitDiffLine = Omit<DiffLine, 'lineNumber'> & { lineNumber?: number | undefined };
+  type SplitDiffLine = Omit<DiffLine, 'lineNumber'> & {
+    lineNumber?: number | undefined;
+    rowKey: string;
+  };
   const leftLines: SplitDiffLine[] = [];
   const rightLines: SplitDiffLine[] = [];
 
-  diff.hunks.forEach((hunk) => {
-    hunk.lines.forEach((line) => {
+  diff.hunks.forEach((hunk, hunkIdx) => {
+    hunk.lines.forEach((line, lineIdx) => {
       if (line.type === 'removed' || line.type === 'unchanged') {
-        leftLines.push({ ...line, lineNumber: line.lineNumber?.old });
+        leftLines.push({ ...line, lineNumber: line.lineNumber?.old, rowKey: `l-${hunkIdx}-${lineIdx}` });
       }
       if (line.type === 'added' || line.type === 'unchanged') {
-        rightLines.push({ ...line, lineNumber: line.lineNumber?.new });
+        rightLines.push({ ...line, lineNumber: line.lineNumber?.new, rowKey: `r-${hunkIdx}-${lineIdx}` });
       }
       if (line.type === 'context') {
-        leftLines.push({ ...line, lineNumber: line.lineNumber?.old });
-        rightLines.push({ ...line, lineNumber: line.lineNumber?.new });
+        leftLines.push({ ...line, lineNumber: line.lineNumber?.old, rowKey: `lc-${hunkIdx}-${lineIdx}` });
+        rightLines.push({ ...line, lineNumber: line.lineNumber?.new, rowKey: `rc-${hunkIdx}-${lineIdx}` });
       }
     });
   });
 
   const maxLen = Math.max(leftLines.length, rightLines.length);
+  const emptyLeftKeys = Array.from({ length: Math.max(0, maxLen - leftLines.length) }, (_, k) => `empty-left-${k}`);
+  const emptyRightKeys = Array.from({ length: Math.max(0, maxLen - rightLines.length) }, (_, k) => `empty-right-${k}`);
 
   return (
     <div className="border border-border rounded-lg overflow-hidden">
@@ -277,8 +286,8 @@ function FileDiffSplit({ diff, showLineNumbers, maxLines }: { diff: FileDiff; sh
           </div>
           <table className="w-full border-collapse">
             <tbody>
-              {leftLines.slice(0, maxLines).map((line, i) => (
-                <tr key={i} className={lineClassName(line.type === 'removed' ? 'removed' : 'unchanged')}>
+              {leftLines.slice(0, maxLines).map((line) => (
+                <tr key={line.rowKey} className={lineClassName(line.type === 'removed' ? 'removed' : 'unchanged')}>
                   {showLineNumbers && (
                     <td className="w-16 pr-3 text-right text-text-muted border-r border-border/50 select-none">
                       {line.lineNumber ?? ''}
@@ -287,8 +296,8 @@ function FileDiffSplit({ diff, showLineNumbers, maxLines }: { diff: FileDiff; sh
                   <td className="p-1.5 whitespace-pre-wrap break-all">{line.content || ''}</td>
                 </tr>
               ))}
-              {leftLines.length < maxLen && [...Array(maxLen - leftLines.length)].map((_, i) => (
-                <tr key={`empty-left-${i}`}>
+              {emptyLeftKeys.map((rowKey) => (
+                <tr key={rowKey}>
                   {showLineNumbers && <td className="w-16 pr-3 text-right text-text-muted border-r border-border/50 select-none" />}
                   <td className="p-1.5" />
                 </tr>
@@ -302,8 +311,8 @@ function FileDiffSplit({ diff, showLineNumbers, maxLines }: { diff: FileDiff; sh
           </div>
           <table className="w-full border-collapse">
             <tbody>
-              {rightLines.slice(0, maxLines).map((line, i) => (
-                <tr key={i} className={lineClassName(line.type === 'added' ? 'added' : 'unchanged')}>
+              {rightLines.slice(0, maxLines).map((line) => (
+                <tr key={line.rowKey} className={lineClassName(line.type === 'added' ? 'added' : 'unchanged')}>
                   {showLineNumbers && (
                     <td className="w-16 pr-3 text-right text-text-muted border-r border-border/50 select-none">
                       {line.lineNumber ?? ''}
@@ -312,8 +321,8 @@ function FileDiffSplit({ diff, showLineNumbers, maxLines }: { diff: FileDiff; sh
                   <td className="p-1.5 whitespace-pre-wrap break-all">{line.content || ''}</td>
                 </tr>
               ))}
-              {rightLines.length < maxLen && [...Array(maxLen - rightLines.length)].map((_, i) => (
-                <tr key={`empty-right-${i}`}>
+              {emptyRightKeys.map((rowKey) => (
+                <tr key={rowKey}>
                   {showLineNumbers && <td className="w-16 pr-3 text-right text-text-muted border-r border-border/50 select-none" />}
                   <td className="p-1.5" />
                 </tr>
@@ -324,10 +333,4 @@ function FileDiffSplit({ diff, showLineNumbers, maxLines }: { diff: FileDiff; sh
       </div>
     </div>
   );
-}
-
-interface BadgeProps {
-  variant?: 'default' | 'success' | 'warning' | 'critical' | 'outline' | 'brand';
-  size?: 'xs' | 'sm' | 'md';
-  children: React.ReactNode;
 }

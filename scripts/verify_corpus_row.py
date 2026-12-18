@@ -113,10 +113,10 @@ async def main() -> int:
         await conn.close()
 
         if ok:
-            print(f"\n✅ CIOCorpusRow verification PASSED")
+            print("\n✅ CIOCorpusRow verification PASSED")
             return 0
         else:
-            print(f"\n❌ CIOCorpusRow verification FAILED")
+            print("\n❌ CIOCorpusRow verification FAILED")
             return 1
     except Exception as e:
         print(f"❌ Error: {e}", file=sys.stderr)

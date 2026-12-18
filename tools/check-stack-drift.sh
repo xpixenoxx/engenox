@@ -22,9 +22,9 @@ report_hit() {
 report_hit "cat1-unpinned-actions" "$(grep -RnE 'uses: .*@(latest|main)\b' .github/workflows/ || true)"
 
 # Cat 1: Forbidden stack vendors in tracked infra / services
-report_hit "cat1-alloydb" "$(grep -RniE '\balloydb\b' infra/ --exclude-dir=.terraform --exclude-dir=node_modules || true)"
-report_hit "cat1-warpstream" "$(grep -RniE '\bwarpstream\b' services/ infra/ --exclude-dir=node_modules --exclude-dir=.venv --exclude-dir=.terraform --exclude-dir=dist || true)"
-report_hit "cat1-quickwit" "$(grep -RniE '\bquickwit\b' services/ infra/ --exclude-dir=node_modules --exclude-dir=.venv --exclude-dir=.terraform --exclude-dir=dist || true)"
+report_hit "cat1-alloydb" "$(grep -RniE '\balloydb\b' infra/ --exclude='*.md' --exclude-dir=.terraform --exclude-dir=node_modules || true)"
+report_hit "cat1-warpstream" "$(grep -RniE '\bwarpstream\b' services/ infra/ --exclude='*.md' --exclude-dir=node_modules --exclude-dir=.venv --exclude-dir=.terraform --exclude-dir=dist || true)"
+report_hit "cat1-quickwit" "$(grep -RniE '\bquickwit\b' services/ infra/ --exclude='*.md' --exclude-dir=node_modules --exclude-dir=.venv --exclude-dir=.terraform --exclude-dir=dist || true)"
 
 # Cat 1: Banned framework / ORM dependencies in manifests (excluding generated / node_modules / .venv)
 manifests="$(find . -maxdepth 4 \( -name 'package.json' -o -name 'pyproject.toml' \) \

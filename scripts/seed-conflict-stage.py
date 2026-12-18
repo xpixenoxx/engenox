@@ -12,7 +12,6 @@ import json
 import os
 import sys
 import hashlib
-from datetime import datetime, timezone
 
 import asyncpg
 
@@ -133,7 +132,7 @@ async def main() -> int:
             print(f"   ✅ Conflict seeded for {s}: assertion_id={assertion_id}")
 
         await conn.close()
-        print(f"\n✅ Conflict fixture seeded successfully")
+        print("\n✅ Conflict fixture seeded successfully")
         return 0
     except Exception as e:
         print(f"❌ Failed: {e}", file=sys.stderr)

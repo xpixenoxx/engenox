@@ -7,7 +7,6 @@ from fastapi.testclient import TestClient
 # This test requires the app to be importable
 # Skip if dependencies not available
 try:
-    from engenox.measurement.config.settings import get_settings
     from engenox.measurement.main import app
 
     APP_AVAILABLE = True

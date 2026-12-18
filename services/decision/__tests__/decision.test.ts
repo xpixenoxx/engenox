@@ -36,7 +36,15 @@ describe("decision service exports", () => {
         baseUrl: `http://127.0.0.1:${port}`,
         httpVersion: "1.1",
       });
-      const client = createClient(DecisionService as any, transport) as any;
+      const client = createClient(
+        DecisionService as unknown as Parameters<typeof createClient>[0],
+        transport
+      ) as unknown as {
+        getDecisionTrace: (
+          req: unknown,
+          opts?: { headers?: Record<string, string> }
+        ) => Promise<{ interventions: unknown[] }>;
+      };
 
       const tenantId = "11111111-1111-1111-1111-111111111111";
 

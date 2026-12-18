@@ -46,8 +46,19 @@ const transport = createConnectTransport({
   httpVersion: "1.1",
 });
 
-// Cast to any: ConnectRPC v1 createClient can't infer methods from codegenv2 GenService
-const gatewayClient: any = createClient(GatewayService, transport);
+interface TemporalGatewayRpcClient {
+  extract(req: ExtractRequest): Promise<ExtractResponse>;
+  draft(req: DraftRequest): Promise<DraftResponse>;
+  adjudicate(req: AdjudicateRequest): Promise<AdjudicateResponse>;
+  embed(req: EmbedRequest): Promise<EmbedResponse>;
+  abduce(req: AbduceRequest): Promise<AbduceResponse>;
+  critique(req: CritiqueRequest): Promise<CritiqueResponse>;
+}
+
+const gatewayClient = createClient(
+  GatewayService as unknown as Parameters<typeof createClient>[0],
+  transport,
+) as unknown as TemporalGatewayRpcClient;
 
 // ============================================================================
 // Seam 1: Extract — constrained extraction of typed assertions

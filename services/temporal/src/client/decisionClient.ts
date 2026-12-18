@@ -6,9 +6,9 @@
 // M3-thin: real gRPC client calling the decision service with fallback for dev.
 // M4-thicken: retry, timeout, and observability enhancements.
 
+import { create, fromJson, type JsonObject, type JsonValue } from "@bufbuild/protobuf";
 import { createClient } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-node";
-import { fromJson } from "@bufbuild/protobuf";
 import { DecisionService } from "@engenox/contracts/service/v1/decision";
 import type { ProposeInterventionsResponse, ProposedIntervention } from "@engenox/contracts/service/v1/decision";
 import type { BrandCard } from "@engenox/contracts/entity/v1/brand";
@@ -21,13 +21,26 @@ const transport = createConnectTransport({
   httpVersion: "1.1",
 });
 
-// Cast to any: ConnectRPC v1 createClient can't infer methods from codegenv2 GenService
-export const decisionClient: any = createClient(DecisionService, transport);
+interface TemporalDecisionRpcClient {
+  proposeInterventions(
+    req: { tenantId: string; conflictIds: string[]; brandCard: BrandCard; idempotencyKey: string },
+    opts?: { headers?: Record<string, string> },
+  ): Promise<{ interventions: ProposedIntervention[]; traceId: string }>;
+  getDecisionTrace(
+    req: { tenantId: string; traceId: string },
+    opts?: { headers?: Record<string, string> },
+  ): Promise<{ interventions: ProposedIntervention[] }>;
+}
+
+export const decisionClient = createClient(
+  DecisionService as unknown as Parameters<typeof createClient>[0],
+  transport,
+) as unknown as TemporalDecisionRpcClient;
 
 export interface ProposeInterventionsInput {
   tenantId: string;
   conflictIds: string[];
-  brandCard: any; // Plain JSON from workflow
+  brandCard: JsonObject | Record<string, unknown>; // Plain JSON from workflow
   idempotencyKey: string;
 }
 
@@ -39,7 +52,7 @@ export interface ProposeInterventionsOutput {
 export async function proposeInterventions(input: ProposeInterventionsInput): Promise<ProposeInterventionsOutput> {
   try {
     // Convert plain JSON back to protobuf message for gRPC call
-    const brandCardProto = fromJson(BrandCardSchema, input.brandCard);
+    const brandCardProto = fromJson(BrandCardSchema, input.brandCard as JsonValue);
     const response = await decisionClient.proposeInterventions(
       {
         tenantId: input.tenantId,
@@ -50,7 +63,7 @@ export async function proposeInterventions(input: ProposeInterventionsInput): Pr
       { headers: { "x-tenant-id": input.tenantId } },
     );
     return {
-      interventions: response.interventions as any,
+      interventions: response.interventions,
       traceId: response.traceId,
     };
   } catch (error) {
@@ -87,7 +100,7 @@ export async function getDecisionTrace(input: GetDecisionTraceInput): Promise<{ 
       },
       { headers: { "x-tenant-id": input.tenantId } },
     );
-    return { interventions: response.interventions as any };
+    return { interventions: response.interventions };
   } catch (error) {
     if (process.env.TEMPORAL_ALLOW_FALLBACK === "true") {
       console.warn(`[${input.traceId}] Decision service unavailable, using fallback:`, error);

@@ -25,7 +25,10 @@ from psycopg2.extras import RealDictCursor
 
 DATABASE_URL = os.environ.get("DATABASE_URL")
 if not DATABASE_URL:
-    print("SKIP: DATABASE_URL not set — canary-row test requires live Postgres (M1 cell / testcontainer)")
+    print(
+        "SKIP: DATABASE_URL not set — canary-row test requires live Postgres "
+        "(M1 cell / testcontainer)"
+    )
     sys.exit(0)
 
 # The three test tenants (matching the UUIDs in rls_regression.sql).
@@ -135,7 +138,7 @@ def run_canary_tests() -> bool:
             updated = cur.rowcount
             print(f"Tenant A UPDATE on B's canary: rows affected = {updated}")
             if updated != 0:
-                print(f"FAIL: Tenant A successfully mutated Tenant B's row (RLS WITH CHECK failed)")
+                print("FAIL: Tenant A successfully mutated Tenant B's row (RLS WITH CHECK failed)")
                 return False
             # Rollback the failed update attempt (it should have affected 0 rows anyway).
             conn.rollback()

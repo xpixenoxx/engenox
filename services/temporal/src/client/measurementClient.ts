@@ -438,21 +438,21 @@ export async function callRunMeasurementPipeline(
       throw new Error(`HTTP ${response.status}: ${response.statusText}`);
     }
 
-    const data = await response.json() as Record<string, any>;
+    const data = await response.json() as Record<string, unknown>;
     const regretReasonRaw = data.regret_reason ?? data.regretReason;
     return {
-      outcomeId: data.outcome_id ?? data.outcomeId ?? "",
-      scmResult: data.scm_result ?? data.scmResult ?? null,
-      dmlResult: data.dml_result ?? data.dmlResult ?? null,
-      conformalCoverage: data.conformal_coverage ?? data.conformalCoverage ?? null,
-      foreignChangeResult: data.foreign_change_result ?? data.foreignChangeResult ?? null,
-      quarantineDecision: data.quarantine_decision ?? data.quarantineDecision ?? null,
+      outcomeId: String(data.outcome_id ?? data.outcomeId ?? ""),
+      scmResult: (data.scm_result ?? data.scmResult ?? null) as NonNullable<RunMeasurementPipelineOutput["scmResult"]> | null,
+      dmlResult: (data.dml_result ?? data.dmlResult ?? null) as NonNullable<RunMeasurementPipelineOutput["dmlResult"]> | null,
+      conformalCoverage: (data.conformal_coverage ?? data.conformalCoverage ?? null) as NonNullable<RunMeasurementPipelineOutput["conformalCoverage"]> | null,
+      foreignChangeResult: (data.foreign_change_result ?? data.foreignChangeResult ?? null) as NonNullable<RunMeasurementPipelineOutput["foreignChangeResult"]> | null,
+      quarantineDecision: (data.quarantine_decision ?? data.quarantineDecision ?? null) as NonNullable<RunMeasurementPipelineOutput["quarantineDecision"]> | null,
       corpusWritten: Boolean(data.corpus_written ?? data.corpusWritten ?? false),
-      corpusRowId: data.corpus_row_id ?? data.corpusRowId ?? null,
+      corpusRowId: (data.corpus_row_id ?? data.corpusRowId ?? null) as RunMeasurementPipelineOutput["corpusRowId"],
       regretDetected: Boolean(data.regret_detected ?? data.regretDetected ?? false),
       ...(typeof regretReasonRaw === "string" && regretReasonRaw ? { regretReason: regretReasonRaw } : {}),
-      regretRollback: data.regret_rollback ?? data.regretRollback ?? null,
-      error: data.error ?? undefined,
+      regretRollback: (data.regret_rollback ?? data.regretRollback ?? null) as NonNullable<RunMeasurementPipelineOutput["regretRollback"]> | null,
+      ...(typeof data.error === "string" ? { error: data.error } : {}),
     };
   } catch (error) {
     if (process.env.TEMPORAL_ALLOW_FALLBACK === "true") {

@@ -15,7 +15,6 @@ from engenox.measurement.corpus.writer import (
     create_signed_corpus_row,
     list_corpus_rows_db,
     list_outcome_rows,
-    sign_corpus_row,
     upsert_outcome_row,
     upsert_quarantine_row,
     write_corpus_row,
@@ -23,7 +22,7 @@ from engenox.measurement.corpus.writer import (
 
 
 class _FakeTx:
-    async def __aenter__(self) -> "_FakeTx":
+    async def __aenter__(self) -> _FakeTx:
         return self
 
     async def __aexit__(self, *_args: object) -> None:
@@ -32,20 +31,20 @@ class _FakeTx:
 
 class _FakeConn:
     def __init__(self) -> None:
-        self.calls: list[tuple[str, tuple[Any, ...]]] = []
+        self.calls: list[tuple[str, tuple[object, ...]]] = []
 
     def transaction(self) -> _FakeTx:
         return _FakeTx()
 
-    async def execute(self, sql: str, *args: Any) -> str:
+    async def execute(self, sql: str, *args: object) -> str:
         self.calls.append((sql.strip(), args))
         return "OK"
 
-    async def fetchval(self, sql: str, *args: Any) -> Any:
+    async def fetchval(self, sql: str, *args: object) -> str:
         self.calls.append((sql.strip(), args))
         return "00000000-0000-0000-0000-000000000999"
 
-    async def fetch(self, sql: str, *args: Any) -> list[dict[str, Any]]:
+    async def fetch(self, sql: str, *args: object) -> list[dict[str, Any]]:
         self.calls.append((sql.strip(), args))
         return []
 

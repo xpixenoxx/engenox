@@ -78,8 +78,8 @@ export const CandorStat = React.memo(function CandorStat({
                   <p className="text-body-xs font-medium text-text-muted">Candor &amp; estimation basis:</p>
                   {honestyDetail && honestyDetail.length > 0 ? (
                     <ul className="space-y-1 text-body-xs text-text">
-                      {honestyDetail.map((d, i) => (
-                        <li key={i} className="flex gap-1.5">
+                      {honestyDetail.map((d) => (
+                        <li key={d} className="flex gap-1.5">
                           <span aria-hidden="true">•</span>
                           <span>{d}</span>
                         </li>
@@ -132,8 +132,8 @@ export const CandorStat = React.memo(function CandorStat({
               <ChevronDown className="h-3 w-3 transition-transform data-[state=open]:rotate-180" aria-hidden="true" />
             </CollapsibleTrigger>
             <CollapsibleContent className="mt-2 space-y-2 text-body-xs text-text-muted">
-              {provenance.map((p, i) => (
-                <div key={i} className="flex items-start gap-2 p-2 rounded bg-surface-muted">
+              {provenance.map((p) => (
+                <div key={`${p.sourceId}-${p.claim}`} className="flex items-start gap-2 p-2 rounded bg-surface-muted">
                   <span className="font-mono text-brand/80 shrink-0">{p.sourceId}</span>
                   <div className="flex-1 min-w-0">
                     <p className="font-medium text-text">{p.claim}</p>

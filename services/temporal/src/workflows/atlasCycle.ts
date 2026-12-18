@@ -233,7 +233,7 @@ export async function atlasCycle(request: StartAtlasCycleRequest): Promise<Retur
     // Convert protobuf message to plain JSON for Temporal payload serialization
     // Cast to any: Temporal serializes this through its payload converter; the activity
     // reconstructs the protobuf via fromJson() on the other side.
-    const brandCard = toJson(BrandCardSchema, brandCardProto) as any;
+    const brandCard = toJson(BrandCardSchema, brandCardProto) as unknown as BrandCard;
 
     const decisionResult = await _runDecisionPhase({
       tenantId,

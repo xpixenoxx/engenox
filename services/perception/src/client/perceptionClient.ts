@@ -14,7 +14,15 @@ const transport = createConnectTransport({
   httpVersion: "1.1",
 });
 
-export const perceptionClient = createClient(PerceptionService as any, transport);
+interface PerceptionRpcClient {
+  probeSurface(input: { tenantId: string; surface: number; idempotencyKey: string }): Promise<unknown>;
+  assert(input: { node: Record<string, unknown>; idempotencyKey: string }): Promise<unknown>;
+}
+
+export const perceptionClient = createClient(
+  PerceptionService as unknown as Parameters<typeof createClient>[0],
+  transport,
+) as unknown as PerceptionRpcClient;
 
 // Helper to call ProbeSurface
 export async function probeSurface(input: {
@@ -22,7 +30,7 @@ export async function probeSurface(input: {
   surface: number; // Surface enum
   idempotencyKey: string;
 }) {
-  return (perceptionClient as any).probeSurface({
+  return perceptionClient.probeSurface({
     tenantId: input.tenantId,
     surface: input.surface,
     idempotencyKey: input.idempotencyKey,
@@ -31,10 +39,10 @@ export async function probeSurface(input: {
 
 // Helper to call Assert (direct KG write)
 export async function assertNode(input: {
-  node: any; // AssertedNode
+  node: Record<string, unknown>; // AssertedNode
   idempotencyKey: string;
 }) {
-  return (perceptionClient as any).assert({
+  return perceptionClient.assert({
     node: input.node,
     idempotencyKey: input.idempotencyKey,
   });

@@ -289,10 +289,8 @@
 
   /* Focus visible — global a11y */
   :focus-visible {
-    outline: none;
-    ring: 2px solid var(--color-brand);
-    ring-offset: 2px;
-    ring-offset-color: var(--color-background);
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
   }
 
   /* Reduced motion */

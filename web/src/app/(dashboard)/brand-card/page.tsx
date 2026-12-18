@@ -546,10 +546,11 @@ function BrandCardContent() {
                   helperText="Primary display name across all surfaces"
                 />
                 <div className="space-y-1">
-                  <label className="block text-body-xs font-medium text-text">
+                  <label htmlFor="brand-entity-type" className="block text-body-xs font-medium text-text">
                     Entity Type
                   </label>
                   <select
+                    id="brand-entity-type"
                     aria-label="Entity Type"
                     value={form.type}
                     onChange={(e) => {
@@ -660,10 +661,12 @@ function BrandCardContent() {
           description="Questions buyers ask ChatGPT, Perplexity, Gemini, Claude, and Grok — include unbranded service/category questions to test whether your brand shows up at all."
         >
           <div className="space-y-3">
-            {form.buyerQueries.map((q, idx) => {
-              const intent = classifyQueryIntent(q, form.name);
-              return (
-                <div key={`bq-${idx}`} className="flex flex-col sm:flex-row sm:items-center gap-2">
+            {form.buyerQueries
+              .map((q, idx) => ({ rowKey: `bq-slot-${idx}`, q, idx }))
+              .map(({ rowKey, q, idx }) => {
+                const intent = classifyQueryIntent(q, form.name);
+                return (
+                  <div key={rowKey} className="flex flex-col sm:flex-row sm:items-center gap-2">
                   <Badge variant={intent.variant} size="xs" className="shrink-0 w-fit">
                     <Sparkles className="h-3 w-3 mr-1" />
                     {intent.label}
@@ -700,8 +703,8 @@ function BrandCardContent() {
                     <Trash2 className="h-3.5 w-3.5 text-text-muted" />
                   </Button>
                 </div>
-              );
-            })}
+                );
+              })}
 
             <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-border/60">
               <Input
@@ -797,24 +800,32 @@ function BrandCardContent() {
           description="Source-level evidence for selected attribute"
         >
           <div className="space-y-4">
-            {selectedAttribute?.provenance.map((prov, i) => (
-              <div
-                key={`${prov.sourceId}-${i}`}
-                className="p-4 bg-surface-muted/50 rounded-lg border border-border/50"
-              >
-                <div className="flex items-start justify-between gap-4">
-                  <div className="flex-1">
-                    <div className="flex items-center gap-2 mb-2">
-                      <span className="font-mono text-body-xs text-brand">
-                        {prov.sourceId}
-                      </span>
-                      <BadgeVariant confidence={prov.confidence} />
+            {(() => {
+              const seen = new Map<string, number>();
+              return selectedAttribute?.provenance.map((prov) => {
+                const base = `${prov.sourceId}-${prov.claim}`;
+                const occ = (seen.get(base) ?? 0) + 1;
+                seen.set(base, occ);
+                return (
+                  <div
+                    key={`${base}#${occ}`}
+                    className="p-4 bg-surface-muted/50 rounded-lg border border-border/50"
+                  >
+                    <div className="flex items-start justify-between gap-4">
+                      <div className="flex-1">
+                        <div className="flex items-center gap-2 mb-2">
+                          <span className="font-mono text-body-xs text-brand">
+                            {prov.sourceId}
+                          </span>
+                          <BadgeVariant confidence={prov.confidence} />
+                        </div>
+                        <p className="text-body-sm text-text">{prov.claim}</p>
+                      </div>
                     </div>
-                    <p className="text-body-sm text-text">{prov.claim}</p>
                   </div>
-                </div>
-              </div>
-            ))}
+                );
+              });
+            })()}
           </div>
         </PanelSection>
       </Panel>

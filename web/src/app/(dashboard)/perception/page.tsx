@@ -1356,40 +1356,48 @@ export default function PerceptionPage() {
                   Audit Findings ({crawlReport.findings.length})
                 </h3>
                 <div className="space-y-2">
-                  {crawlReport.findings.map((f, idx) => (
-                    <div
-                      key={`${f.code}-${idx}`}
-                      className="p-3 rounded-md border border-border bg-surface-muted/40 space-y-1"
-                    >
-                      <div className="flex flex-wrap items-center gap-2">
-                        <ShieldAlert className="h-3.5 w-3.5 text-warning shrink-0" />
-                        <Badge
-                          variant={
-                            f.severity === 'critical' || f.severity === 'high'
-                              ? 'critical'
-                              : f.severity === 'medium'
-                                ? 'warning'
-                                : 'outline'
-                          }
-                          size="xs"
+                  {(() => {
+                    const seen = new Map<string, number>();
+                    return crawlReport.findings.map((f) => {
+                      const base = `${f.code}-${f.url ?? ''}-${f.title}`;
+                      const occ = (seen.get(base) ?? 0) + 1;
+                      seen.set(base, occ);
+                      return (
+                        <div
+                          key={`${base}#${occ}`}
+                          className="p-3 rounded-md border border-border bg-surface-muted/40 space-y-1"
                         >
-                          {f.severity}
-                        </Badge>
-                        <Badge variant="outline" size="xs">
-                          {f.conflictType}
-                        </Badge>
-                        <span className="text-body-sm font-medium text-text">{f.title}</span>
-                        {f.url && (
-                          <span className="text-[11px] font-mono text-text-muted truncate max-w-[260px]">
-                            {f.url}
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-body-xs text-text-muted">
-                        {f.detail} — {f.recommendation}
-                      </p>
-                    </div>
-                  ))}
+                          <div className="flex flex-wrap items-center gap-2">
+                            <ShieldAlert className="h-3.5 w-3.5 text-warning shrink-0" />
+                            <Badge
+                              variant={
+                                f.severity === 'critical' || f.severity === 'high'
+                                  ? 'critical'
+                                  : f.severity === 'medium'
+                                    ? 'warning'
+                                    : 'outline'
+                              }
+                              size="xs"
+                            >
+                              {f.severity}
+                            </Badge>
+                            <Badge variant="outline" size="xs">
+                              {f.conflictType}
+                            </Badge>
+                            <span className="text-body-sm font-medium text-text">{f.title}</span>
+                            {f.url && (
+                              <span className="text-[11px] font-mono text-text-muted truncate max-w-[260px]">
+                                {f.url}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-body-xs text-text-muted">
+                            {f.detail} — {f.recommendation}
+                          </p>
+                        </div>
+                      );
+                    });
+                  })()}
                 </div>
               </div>
             )}
@@ -1407,10 +1415,9 @@ export default function PerceptionPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    <div
-                      role="group"
+                    <fieldset
                       aria-label="Filter crawled pages"
-                      className="inline-flex flex-wrap rounded-md border border-border bg-surface p-0.5 text-[11px]"
+                      className="inline-flex flex-wrap rounded-md border border-border bg-surface p-0.5 text-[11px] m-0 min-w-0"
                     >
                       {(
                         [
@@ -1439,7 +1446,7 @@ export default function PerceptionPage() {
                           {label}
                         </button>
                       ))}
-                    </div>
+                    </fieldset>
 
                     {activePages.length > 10 && (
                       <div className="relative w-52">
@@ -1650,27 +1657,35 @@ export default function PerceptionPage() {
                                       Extracted JSON-LD Entities ({pg.jsonLdEntities.length}):
                                     </span>
                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                                      {pg.jsonLdEntities.map((ent, eIdx) => (
-                                        <div
-                                          key={`ent-${eIdx}`}
-                                          className="rounded border border-border bg-surface p-2 space-y-0.5"
-                                        >
-                                          <div className="font-mono text-[11px] text-brand">
-                                            {(ent.types ?? []).join(', ') || 'Thing'}
-                                            {ent.name ? ` — ${ent.name}` : ''}
-                                          </div>
-                                          {ent.description && (
-                                            <p className="text-[11px] text-text-muted line-clamp-2">
-                                              {ent.description}
-                                            </p>
-                                          )}
-                                          {ent.sameAs && ent.sameAs.length > 0 && (
-                                            <div className="text-[10px] font-mono text-text-muted truncate">
-                                              sameAs: {ent.sameAs.join(', ')}
+                                      {(() => {
+                                        const seen = new Map<string, number>();
+                                        return pg.jsonLdEntities.map((ent) => {
+                                          const base = `${(ent.types ?? []).join(',')}|${ent.name ?? ''}|${ent.description ?? ''}`;
+                                          const occ = (seen.get(base) ?? 0) + 1;
+                                          seen.set(base, occ);
+                                          return (
+                                            <div
+                                              key={`${base}#${occ}`}
+                                              className="rounded border border-border bg-surface p-2 space-y-0.5"
+                                            >
+                                              <div className="font-mono text-[11px] text-brand">
+                                                {(ent.types ?? []).join(', ') || 'Thing'}
+                                                {ent.name ? ` — ${ent.name}` : ''}
+                                              </div>
+                                              {ent.description && (
+                                                <p className="text-[11px] text-text-muted line-clamp-2">
+                                                  {ent.description}
+                                                </p>
+                                              )}
+                                              {ent.sameAs && ent.sameAs.length > 0 && (
+                                                <div className="text-[10px] font-mono text-text-muted truncate">
+                                                  sameAs: {ent.sameAs.join(', ')}
+                                                </div>
+                                              )}
                                             </div>
-                                          )}
-                                        </div>
-                                      ))}
+                                          );
+                                        });
+                                      })()}
                                     </div>
                                   </div>
                                 )}
@@ -1788,10 +1803,9 @@ export default function PerceptionPage() {
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {data?.live && (
-              <div
-                role="group"
+              <fieldset
                 aria-label="Observation history scope"
-                className="inline-flex rounded-md border border-border bg-surface p-0.5 text-body-xs"
+                className="inline-flex rounded-md border border-border bg-surface p-0.5 text-body-xs m-0 min-w-0"
               >
                 <button
                   type="button"
@@ -1815,7 +1829,7 @@ export default function PerceptionPage() {
                 >
                   All History ({probes.length})
                 </button>
-              </div>
+              </fieldset>
             )}
             <div className="relative w-64">
               <Search className="h-4 w-4 text-text-muted absolute left-2.5 top-2.5" />
