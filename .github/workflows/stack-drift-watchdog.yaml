@@ -33,21 +33,5 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: "the thin watchdog (no @latest actions · no alloydb · no warpstream — T07 expands the full 5-cat list)"
-        run: |
-          set -e
-          fail=0
-          # 1. NO @latest / @main action pins (CLAUDE.md §8 cat-1: an unpinned action is a supply-chain risk + an unratified swap).
-          if grep -RnE 'uses: .*@(latest|main)\b' .github/workflows/; then
-            echo "FAIL: an action is pinned @latest/@main (pin a @vNN tag)."; fail=1
-          fi
-          # 2. NO alloydb in tracked infra (ADR-0003 — self-managed Postgres via CNPG; AlloyDB has no AGE).
-          if git grep -nI 'alloydb' -- 'infra/**' 2>/dev/null; then
-            echo "FAIL: 'alloydb' appears in infra/ (ADR-0003 forbids it)."; fail=1
-          fi
-          # 3. NO warpstream in tracked source (ADR-0004 — AutoMQ is the bus target; WarpStream→Confluent→IBM).
-          if git grep -nI 'warpstream' -- ':!docs/' ':!adr/' 2>/dev/null; then
-            echo "FAIL: 'warpstream' appears in tracked source (ADR-0004 — AutoMQ is the target)."; fail=1
-          fi
-          if [ "$fail" -ne 0 ]; then exit 1; fi
-          echo "thin watchdog: clean (no @latest actions · no alloydb · no warpstream)."
+      - name: "run stack-drift watchdog (Categories 1-4)"
+        run: bash tools/check-stack-drift.sh

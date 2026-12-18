@@ -7,75 +7,179 @@
 //
 // Cites: 11 §2/§3/§4 (Planner + cross-family Critic), 24 §3 (service boundary), CLAUDE.md §5.
 
-import { serve } from "@hono/node-server";
-import { createConnectRouter } from "@connectrpc/connect";
-import { connectNodeAdapter } from "@connectrpc/connect-node";
-import { Hono } from "hono";
-import type { IncomingMessage, ServerResponse } from "node:http";
-
-import { DecisionService } from "@engenox/contracts/service/v1/decision";
-import {
-  proposeInterventionsHandler,
-  getDecisionTraceHandler,
-} from "./server/decisionService.js";
+import { createServer, type Server } from "node:http";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { type JsonValue, fromJson } from "@bufbuild/protobuf";
 import type { MessageInitShape } from "@bufbuild/protobuf";
-import { ProposeInterventionsRequestSchema, GetDecisionTraceRequestSchema } from "@engenox/contracts/service/v1/decision";
+import { Code, ConnectError, type HandlerContext } from "@connectrpc/connect";
+import { connectNodeAdapter } from "@connectrpc/connect-node";
+import { BrandCardSchema } from "@engenox/contracts/entity/v1/brand";
+import {
+  DecisionService,
+  GetDecisionTraceRequestSchema,
+  ProposeInterventionsRequestSchema,
+} from "@engenox/contracts/service/v1/decision";
+import { getRequestListener } from "@hono/node-server";
+import { Hono } from "hono";
+import {
+  getDecisionTraceHandler,
+  listDecisionAudits,
+  proposeInterventionsHandler,
+} from "./server/decisionService.js";
 
-const PORT = Number(process.env.PORT) ?? 8082;
+const PORT = Number(process.env.PORT) || 8082;
 const GATEWAY_URL = process.env.GATEWAY_URL ?? "http://localhost:8080";
 
-// Create Connect router with DecisionService implementation (function handlers)
-// The handlers close over GATEWAY_URL via closure
-const router = createConnectRouter();
-router.service(DecisionService, {
-  proposeInterventions: (req: MessageInitShape<typeof ProposeInterventionsRequestSchema>) => proposeInterventionsHandler(req, GATEWAY_URL),
-  getDecisionTrace: (req: MessageInitShape<typeof GetDecisionTraceRequestSchema>) => getDecisionTraceHandler(req),
-});
+export function createDecisionServer(gatewayUrl: string = GATEWAY_URL): Server {
+  const app = new Hono();
 
-// Build the Connect handler (Node.js http handler)
-const connectHandler = connectNodeAdapter({
-  routes: (r) => r.service(DecisionService, {
-    proposeInterventions: (req: MessageInitShape<typeof ProposeInterventionsRequestSchema>) => proposeInterventionsHandler(req, GATEWAY_URL),
-    getDecisionTrace: (req: MessageInitShape<typeof GetDecisionTraceRequestSchema>) => getDecisionTraceHandler(req),
-  }),
-});
+  // Health check endpoint
+  app.get("/health", (c) => c.json({ status: "ok", service: "decision" }));
+  app.get("/ready", (c) => c.json({ status: "ok", service: "decision" }));
 
-type NodeBindings = {
-  incoming: IncomingMessage;
-  outgoing: ServerResponse;
-};
-
-const app = new Hono<{ Bindings: NodeBindings }>();
-
-// Mount ConnectRPC handlers - use the Node.js incoming/outgoing from env
-app.all("/engenox.service.v1.DecisionService/*", async (c) => {
-  const env = c.env;
-
-  // Call the Connect handler with Node.js request/response
-  await new Promise<void>((resolve, reject) => {
-    try {
-      connectHandler(env.incoming, env.outgoing);
-      env.outgoing.on("finish", () => resolve());
-      env.outgoing.on("close", () => resolve());
-      env.outgoing.on("error", (err: Error) => reject(err));
-    } catch (err) {
-      reject(err);
+  // Authenticated HTTP audit inspection: GET /v1/decisions
+  app.get("/v1/decisions", (c) => {
+    const tenantId = c.req.header("x-tenant-id")?.trim() ?? "";
+    if (!tenantId) {
+      return c.json({ error: "missing trusted x-tenant-id header" }, 401);
     }
+    const conflictId = c.req.query("conflictId")?.trim() || undefined;
+    const rawLimit = Number(c.req.query("limit") ?? "50");
+    const limit = Number.isFinite(rawLimit) && rawLimit > 0 && rawLimit <= 200 ? rawLimit : 50;
+    const decisions = listDecisionAudits(tenantId, conflictId, limit);
+    return c.json({ tenantId, count: decisions.length, decisions });
   });
 
-  // Return empty response - the Connect handler wrote to env.outgoing directly
-  return c.body(null, 200);
-});
+  // Authenticated HTTP 3-seam Decision execution: POST /v1/decisions/propose
+  app.post("/v1/decisions/propose", async (c) => {
+    const tenantId = c.req.header("x-tenant-id")?.trim() ?? "";
+    if (!tenantId) {
+      return c.json({ error: "missing trusted x-tenant-id header" }, 401);
+    }
 
-// Health check endpoint
-app.get("/health", (c) => c.json({ status: "ok", service: "decision" }));
-app.get("/ready", (c) => c.json({ status: "ok", service: "decision" }));
+    let body: {
+      conflictId?: unknown;
+      conflictIds?: unknown;
+      brandCard?: unknown;
+      idempotencyKey?: unknown;
+    } = {};
+    try {
+      body = (await c.req.json()) as typeof body;
+    } catch {
+      return c.json({ error: "invalid JSON request body" }, 400);
+    }
 
-// Start server
-serve({
-  fetch: app.fetch,
-  port: PORT,
-});
+    const conflictIds: string[] = [];
+    if (Array.isArray(body.conflictIds)) {
+      for (const id of body.conflictIds) {
+        if (typeof id === "string" && id.trim()) conflictIds.push(id.trim());
+      }
+    } else if (typeof body.conflictId === "string" && body.conflictId.trim()) {
+      conflictIds.push(body.conflictId.trim());
+    }
+    if (conflictIds.length === 0) {
+      return c.json({ error: "conflictId or conflictIds is required" }, 400);
+    }
 
-console.log(`[decision] listening on :${PORT}`);
-console.log(`[decision] gateway: ${GATEWAY_URL}`);
+    let brandCardProto = undefined;
+    if (body.brandCard && typeof body.brandCard === "object") {
+      try {
+        brandCardProto = fromJson(BrandCardSchema, body.brandCard as JsonValue, {
+          ignoreUnknownFields: true,
+        });
+      } catch {
+        brandCardProto = undefined;
+      }
+    }
+
+    const idempotencyKey =
+      typeof body.idempotencyKey === "string" && body.idempotencyKey.trim()
+        ? body.idempotencyKey.trim()
+        : `http-decision-${Date.now()}`;
+
+    const resp = await proposeInterventionsHandler(
+      {
+        tenantId,
+        conflictIds,
+        brandCard: brandCardProto,
+        idempotencyKey,
+      },
+      gatewayUrl
+    );
+
+    const audits = conflictIds
+      .flatMap((cid) => listDecisionAudits(tenantId, cid, 5))
+      .filter((a) => a.traceId === idempotencyKey || conflictIds.includes(a.conflictId));
+    const latestPerConflict = Array.from(
+      new Map(audits.map((a) => [a.conflictId, a])).values()
+    );
+
+    const acceptedInterventions = resp.interventions ?? [];
+    return c.json({
+      tenantId,
+      traceId: resp.traceId,
+      acceptedCount: acceptedInterventions.length,
+      interventions: acceptedInterventions,
+      audits: latestPerConflict,
+    });
+  });
+
+  const resolveTrustedTenant = (context: HandlerContext, bodyTenantId?: string): string => {
+    const headerTenantId = context.requestHeader.get("x-tenant-id")?.trim() ?? "";
+    if (!headerTenantId) {
+      throw new ConnectError("missing trusted x-tenant-id header", Code.Unauthenticated);
+    }
+    if (bodyTenantId && bodyTenantId !== headerTenantId) {
+      throw new ConnectError("tenant_id mismatch between x-tenant-id header and request body", Code.PermissionDenied);
+    }
+    return headerTenantId;
+  };
+
+  const connectHandler = connectNodeAdapter({
+    routes: (r) =>
+      r.service(DecisionService, {
+        proposeInterventions: (
+          req: MessageInitShape<typeof ProposeInterventionsRequestSchema>,
+          context: HandlerContext,
+        ) => {
+          const tenantId = resolveTrustedTenant(context, req.tenantId);
+          return proposeInterventionsHandler({ ...req, tenantId }, gatewayUrl);
+        },
+        getDecisionTrace: (
+          req: MessageInitShape<typeof GetDecisionTraceRequestSchema>,
+          context: HandlerContext,
+        ) => {
+          const tenantId = resolveTrustedTenant(context, req.tenantId);
+          return getDecisionTraceHandler({ ...req, tenantId });
+        },
+      }),
+  });
+
+  const honoListener = getRequestListener(app.fetch);
+
+  return createServer((req, res) => {
+    if (req.url?.startsWith("/engenox.service.v1.DecisionService/")) {
+      connectHandler(req, res);
+      return;
+    }
+    void honoListener(req, res);
+  });
+}
+
+export function start(port: number = PORT, gatewayUrl: string = GATEWAY_URL): Server {
+  const server = createDecisionServer(gatewayUrl);
+  server.listen(port, () => {
+    console.log(`[decision] ConnectRPC + HTTP listening on :${port}`);
+    console.log(`[decision] gateway: ${gatewayUrl}`);
+  });
+  return server;
+}
+
+const isMain = process.argv[1]
+  ? resolve(fileURLToPath(import.meta.url)) === resolve(process.argv[1])
+  : false;
+
+if (isMain) {
+  start();
+}

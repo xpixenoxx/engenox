@@ -58,8 +58,8 @@ ContextMenuLabel.displayName = ContextMenuPrimitive.Label.displayName;
 
 const ContextMenuItem = React.forwardRef<
   React.ElementRef<typeof ContextMenuPrimitive.Item>,
-  React.ComponentPropsWithoutRef<typeof ContextMenuPrimitive.Item> & { inset?: boolean; icon?: React.ReactNode; shortcut?: string; variant?: 'default' | 'destructive' }
->(({ className, inset, icon, shortcut, variant = 'default', ...props }, ref) => (
+  React.ComponentPropsWithoutRef<typeof ContextMenuPrimitive.Item> & { inset?: boolean; icon?: React.ReactNode; shortcut?: string; variant?: 'default' | 'destructive'; checked?: boolean }
+>(({ className, inset, icon, shortcut, variant = 'default', checked, ...props }, ref) => (
   <ContextMenuPrimitive.Item
     ref={ref}
     className={clsx(
@@ -75,7 +75,7 @@ const ContextMenuItem = React.forwardRef<
     {icon && <span className="mr-2 h-4 w-4" aria-hidden="true">{icon}</span>}
     <span className="flex-1">{props.children}</span>
     {shortcut && <span className="ml-auto text-body-xs text-text-muted tracking-widest" aria-hidden="true">{shortcut}</span>}
-    {props.checked && <Check className="ml-auto h-4 w-4 text-brand" aria-hidden="true" />}
+    {checked && <Check className="ml-auto h-4 w-4 text-brand" aria-hidden="true" />}
   </ContextMenuPrimitive.Item>
 ));
 ContextMenuItem.displayName = ContextMenuPrimitive.Item.displayName;

@@ -2,6 +2,11 @@
 package consent
 
 import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
 	"sync"
 	"testing"
 
@@ -320,5 +325,127 @@ func TestSeedTestConsents(t *testing.T) {
 	}
 	if reason == "" {
 		t.Error("should have a rejection reason")
+	}
+}
+
+func TestConsentHTTPHandler_PurposesRecordsAndDSRs(t *testing.T) {
+	ledger := NewConsentLedger()
+	handler := NewHTTPHandler(ledger)
+
+	// 1. GET /v1/consent returns seeded purposes, Art. 7 records, and empty DSRs (zero mocks)
+	getReq := httptest.NewRequest(http.MethodGet, "/v1/consent", nil)
+	getReq.Header.Set("X-Tenant-Id", "tenant-gdpr-a")
+	getRec := httptest.NewRecorder()
+	handler.ServeHTTP(getRec, getReq)
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 GET /v1/consent, got %d (%s)", getRec.Code, getRec.Body.String())
+	}
+	var initBody struct {
+		Purposes []PurposeConsentState `json:"purposes"`
+		Records  []ConsentAuditRecord  `json:"records"`
+		DSRs     []DSRRecord           `json:"dsrs"`
+	}
+	if err := json.Unmarshal(getRec.Body.Bytes(), &initBody); err != nil {
+		t.Fatalf("decode GET /v1/consent: %v", err)
+	}
+	if len(initBody.Purposes) != 8 || len(initBody.Records) < 8 || len(initBody.DSRs) != 0 {
+		t.Fatalf("expected 8 purposes, >=8 records, 0 DSRs, got purposes=%d records=%d dsrs=%d", len(initBody.Purposes), len(initBody.Records), len(initBody.DSRs))
+	}
+
+	// 2. Reject disabling required legal-basis purpose
+	reqBlock := httptest.NewRequest(http.MethodPost, "/v1/consent", bytes.NewBufferString(`{"kind":"purpose","purposeId":"corpus_worm_write","granted":false}`))
+	reqBlock.Header.Set("X-Tenant-Id", "tenant-gdpr-a")
+	recBlock := httptest.NewRecorder()
+	handler.ServeHTTP(recBlock, reqBlock)
+	if recBlock.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 when disabling required purpose, got %d", recBlock.Code)
+	}
+
+	// 3. Disable optional marketing_analytics -> updates purpose and appends Art. 7 revocation record
+	reqOptOut := httptest.NewRequest(http.MethodPost, "/v1/consent", bytes.NewBufferString(`{"kind":"purpose","purposeId":"marketing_analytics","granted":false,"jurisdiction":"GDPR_EU"}`))
+	reqOptOut.Header.Set("X-Tenant-Id", "tenant-gdpr-a")
+	recOptOut := httptest.NewRecorder()
+	handler.ServeHTTP(recOptOut, reqOptOut)
+	if recOptOut.Code != http.StatusOK {
+		t.Fatalf("expected 200 toggling optional purpose, got %d (%s)", recOptOut.Code, recOptOut.Body.String())
+	}
+	if ledger.ListAuditRecords("tenant-gdpr-a")[0].Granted != false || ledger.ListAuditRecords("tenant-gdpr-a")[0].SubjectID != "marketing_analytics" {
+		t.Fatalf("expected newest audit record to be marketing_analytics revocation")
+	}
+
+	// 4. Submit & complete DSR, verify tenant isolation
+	dsrReq := httptest.NewRequest(http.MethodPost, "/v1/consent", bytes.NewBufferString(`{"kind":"dsr","type":"ERASURE","details":"Erase GIVA historical logs"}`))
+	dsrReq.Header.Set("X-Tenant-Id", "tenant-gdpr-a")
+	dsrRec := httptest.NewRecorder()
+	handler.ServeHTTP(dsrRec, dsrReq)
+	if dsrRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 creating DSR, got %d (%s)", dsrRec.Code, dsrRec.Body.String())
+	}
+	var dsrCreated struct {
+		DSR DSRRecord `json:"dsr"`
+	}
+	_ = json.Unmarshal(dsrRec.Body.Bytes(), &dsrCreated)
+	if dsrCreated.DSR.Status != "PENDING" || dsrCreated.DSR.ID == "" {
+		t.Fatalf("expected PENDING DSR, got %+v", dsrCreated.DSR)
+	}
+
+	updReq := httptest.NewRequest(http.MethodPost, "/v1/consent", bytes.NewBufferString(`{"kind":"dsr_status","dsrId":"`+dsrCreated.DSR.ID+`","status":"COMPLETED"}`))
+	updReq.Header.Set("X-Tenant-Id", "tenant-gdpr-a")
+	updRec := httptest.NewRecorder()
+	handler.ServeHTTP(updRec, updReq)
+	if updRec.Code != http.StatusOK || len(ledger.ListDSRs("tenant-gdpr-a")) != 1 || ledger.ListDSRs("tenant-gdpr-a")[0].Status != "COMPLETED" {
+		t.Fatalf("expected DSR status COMPLETED, got code=%d list=%+v", updRec.Code, ledger.ListDSRs("tenant-gdpr-a"))
+	}
+	if len(ledger.ListDSRs("tenant-gdpr-b")) != 0 {
+		t.Fatalf("expected empty DSRs for tenant-gdpr-b")
+	}
+}
+
+func TestConsentLedgerPersistenceRoundTrip(t *testing.T) {
+	persistPath := filepath.Join(t.TempDir(), "consent-ledger.json")
+	tenantID := "tenant-persist-1"
+
+	ledger1 := NewConsentLedgerWithPersistence(persistPath)
+	ledger1.RecordConsent(tenantID, entityv1.Surface_SURFACE_GEMINI, entityv1.IdentificationStrategy_IDENTIFICATION_STRATEGY_RCT_ELIGIBLE, "GDPR_EU")
+	if !ledger1.RevokeConsent(tenantID, entityv1.Surface_SURFACE_GEMINI) {
+		t.Fatal("expected RevokeConsent to succeed")
+	}
+	if _, err := ledger1.SetPurposeConsent(tenantID, "marketing_analytics", false, "GDPR_EU"); err != nil {
+		t.Fatalf("SetPurposeConsent failed: %v", err)
+	}
+	dsr, err := ledger1.SubmitDSR(tenantID, "ACCESS", "Export all GIVA consent logs")
+	if err != nil {
+		t.Fatalf("SubmitDSR failed: %v", err)
+	}
+	if _, err := ledger1.UpdateDSRStatus(tenantID, dsr.ID, "IN_PROGRESS"); err != nil {
+		t.Fatalf("UpdateDSRStatus failed: %v", err)
+	}
+
+	ledger2 := NewConsentLedgerWithPersistence(persistPath)
+	if !ledger2.HasTenantRecords(tenantID) {
+		t.Fatal("expected reloaded ledger to report tenant records present")
+	}
+	if got := ledger2.GetStatus(tenantID, entityv1.Surface_SURFACE_GEMINI); got != ConsentStatusRevoked {
+		t.Fatalf("expected persisted surface status REVOKED, got %s", got)
+	}
+	var foundOptOut bool
+	for _, p := range ledger2.ListPurposes(tenantID) {
+		if p.PurposeID == "marketing_analytics" {
+			foundOptOut = true
+			if p.Enabled {
+				t.Fatal("expected persisted marketing_analytics purpose to remain disabled")
+			}
+		}
+	}
+	if !foundOptOut {
+		t.Fatal("expected marketing_analytics purpose in reloaded ledger")
+	}
+	records := ledger2.ListAuditRecords(tenantID)
+	if len(records) == 0 || records[0].SubjectID != "marketing_analytics" || records[0].Granted {
+		t.Fatalf("expected newest persisted audit record to be marketing_analytics revocation, got %+v", records)
+	}
+	dsrs := ledger2.ListDSRs(tenantID)
+	if len(dsrs) != 1 || dsrs[0].ID != dsr.ID || dsrs[0].Status != "IN_PROGRESS" {
+		t.Fatalf("expected persisted DSR %s in IN_PROGRESS, got %+v", dsr.ID, dsrs)
 	}
 }

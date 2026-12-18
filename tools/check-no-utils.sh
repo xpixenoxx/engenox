@@ -26,6 +26,7 @@ OFFENDERS="$(find "$ROOT/services" "$ROOT/libs" "$ROOT/pkg" "$ROOT/web" \
   ! -path '*/generated/*' \
   ! -path '*/dist/*' \
   ! -path '*/.venv/*' \
+  ! -path '*/.next/*' \
   ! -path '*/.keep' \
   2>/dev/null \
   | grep -E '/(utils|helpers|misc|shared)\.(ts|tsx|js|mjs|cjs|go|py)$' \

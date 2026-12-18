@@ -7,10 +7,12 @@
 // Cites: 25 §3 M3, 11 §2 (AtlasCycle), 06 (domain vocabulary), 13 (KG), 23 §3j (canary divergence).
 
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+process.env.TEMPORAL_ALLOW_FALLBACK = "true";
 import { Client } from "@temporalio/client";
 import { Worker, NativeConnection } from "@temporalio/worker";
 import { create } from "@bufbuild/protobuf";
 import * as activities from "../src/activities/atlasCycleActivities.js";
+import * as interventionActivities from "../src/activities/interventionSagaActivities.js";
 import { atlasCycle } from "../src/workflows/atlasCycle.js";
 import { StartAtlasCycleRequestSchema } from "@engenox/contracts/service/v1/controlplane";
 
@@ -35,9 +37,10 @@ async function setupTemporal() {
     worker = await Worker.create({
       connection: nativeConnection,
       taskQueue: "atlas-cycle-test",
-      workflowsPath: require.resolve("../src/workflows/atlasCycle.js"),
+      workflowsPath: require.resolve("../src/workflows/index.js"),
       activities: {
         ...activities,
+        ...interventionActivities,
       },
     });
     temporalAvailable = true;

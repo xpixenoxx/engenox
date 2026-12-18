@@ -1,22 +1,54 @@
 // web/src/lib/connect/connect-client.ts
-// ConnectRPC client setup for web app - connects to control-plane and gateway via ConnectRPC
-// Uses @connectrpc/connect-next for Next.js 16 App Router (server components + client components)
+// ConnectRPC client setup for web app - connects to control-plane, gateway, and backend services.
 
 import { createClient, type Client } from '@connectrpc/connect';
 import { createConnectTransport } from '@connectrpc/connect-web';
 import { ControlPlaneService } from '@engenox/contracts/service/v1/controlplane';
 import { GatewayService } from '@engenox/contracts/service/v1/gateway';
 
-// Transport configuration - in production these come from env vars
-const CONTROL_PLANE_URL = process.env.NEXT_PUBLIC_CONTROL_PLANE_URL ?? 'http://localhost:8081';
-const GATEWAY_URL = process.env.NEXT_PUBLIC_GATEWAY_URL ?? 'http://localhost:8080';
+export const CONTROL_PLANE_URL =
+  process.env.CONTROL_PLANE_URL ?? process.env.NEXT_PUBLIC_CONTROL_PLANE_URL ?? 'http://localhost:8081';
+export const GATEWAY_URL =
+  process.env.GATEWAY_URL ?? process.env.NEXT_PUBLIC_GATEWAY_URL ?? 'http://localhost:8080';
+export const DECISION_URL = process.env.DECISION_URL ?? 'http://localhost:8082';
+export const MEASUREMENT_URL = process.env.MEASUREMENT_URL ?? 'http://localhost:8083';
+export const PERCEPTION_URL = process.env.PERCEPTION_URL ?? 'http://localhost:9090';
+export const ACTION_URL = process.env.ACTION_URL ?? 'http://localhost:9091';
+
+/**
+ * Calls a ConnectRPC unary endpoint using Connect JSON protocol over HTTP.
+ */
+export async function callConnectJson<TReq, TRes>(
+  baseUrl: string,
+  servicePath: string,
+  method: string,
+  body: TReq,
+  headers?: Record<string, string>,
+): Promise<TRes> {
+  const url = `${baseUrl.replace(/\/$/, '')}/${servicePath}/${method}`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Connect-Protocol-Version': '1',
+      ...headers,
+    },
+    body: JSON.stringify(body),
+    cache: 'no-store',
+  });
+
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => '');
+    throw new Error(`ConnectRPC ${servicePath}/${method} failed (${res.status}): ${errBody || res.statusText}`);
+  }
+
+  return (await res.json()) as TRes;
+}
 
 function createTransport(baseUrl: string) {
   return createConnectTransport({
     baseUrl,
-    useBinaryFormat: false, // Connect-web: JSON for browser, binary for server
-    // For Next.js server components, we use the same transport but with node fetch
-    // The connect-next adapter handles this automatically
+    useBinaryFormat: false,
   });
 }
 
@@ -80,5 +112,4 @@ export function getClientGatewayClient() {
   return clientGatewayClient;
 }
 
-// Type exports for convenience
 export type { ControlPlaneService, GatewayService };

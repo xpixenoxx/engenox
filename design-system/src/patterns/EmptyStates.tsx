@@ -149,6 +149,7 @@ export const EmptyState = React.forwardRef<HTMLDivElement, EmptyStateProps>(
     ref
   ) => {
     const config = EMPTY_STATES[type];
+    if (!config) return null;
     const title = customTitle || config.title;
     const description = customDescription || config.description;
     const primaryAction = customPrimaryAction || config.primaryAction;
@@ -173,14 +174,15 @@ export const EmptyState = React.forwardRef<HTMLDivElement, EmptyStateProps>(
             {primaryAction && (
               <Button
                 variant={primaryAction.variant === 'secondary' ? 'secondary' : 'primary'}
+                size="md"
                 onClick={primaryAction.onClick}
-                className="w-full sm:w-auto"
+                className="w-full sm:w-auto whitespace-nowrap"
               >
                 {primaryAction.label}
               </Button>
             )}
             {secondaryAction && (
-              <Button variant="ghost" size="sm" onClick={secondaryAction.onClick} className="w-full sm:w-auto">
+              <Button variant="ghost" size="sm" onClick={secondaryAction.onClick} className="w-full sm:w-auto whitespace-nowrap">
                 {secondaryAction.label}
               </Button>
             )}

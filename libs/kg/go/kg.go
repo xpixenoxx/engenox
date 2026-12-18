@@ -42,20 +42,39 @@ func (s *InMemoryAssertionStore) Append(ctx context.Context, node any) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	// Candor gate: valid_time is mandatory (06 §7 invariant 2)
-	// Use type switch to get ValidTime from either type
-	var validTime *entityv1.TimeInterval
+	// Candor gate parity with TypeScript libs/kg:
+	// AssertedNode requires id, tenant_id, valid_time.start, tx_time.start, and provenance.
 	switch n := node.(type) {
 	case *entityv1.AssertedNode:
-		validTime = n.GetValidTime()
+		id := n.GetId()
+		if id == "" {
+			return &KgError{Kind: "missing-id", NodeId: ""}
+		}
+		if n.GetTenantId() == "" {
+			return &KgError{Kind: "missing-tenant", NodeId: id}
+		}
+		vt := n.GetValidTime()
+		if vt == nil || vt.GetStart() == nil {
+			return &KgError{Kind: "missing-valid-time", NodeId: id}
+		}
+		tt := n.GetTxTime()
+		if tt == nil || tt.GetStart() == nil {
+			return &KgError{Kind: "missing-tx-time", NodeId: id}
+		}
+		if n.GetProvenance() == nil {
+			return &KgError{Kind: "missing-provenance", NodeId: id}
+		}
 	case *entityv1.SurfaceAssertion:
-		validTime = n.GetValidTime()
+		id := n.GetEntityId()
+		if n.GetTenantId() == "" {
+			return &KgError{Kind: "missing-tenant", NodeId: id}
+		}
+		vt := n.GetValidTime()
+		if vt == nil || vt.GetStart() == nil {
+			return &KgError{Kind: "missing-valid-time", NodeId: id}
+		}
 	default:
 		return &KgError{Kind: "unsupported-type", NodeId: ""}
-	}
-
-	if validTime == nil {
-		return &KgError{Kind: "missing-valid-time", NodeId: nodeId(node)}
 	}
 
 	s.assertions = append(s.assertions, node)

@@ -4,6 +4,7 @@
 
 import { CandorStat, Panel, PanelDivider, PanelSection } from '@engenox/design-system/patterns';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, Badge, Button, Separator, Switch, Tabs, TabsContent, TabsList, TabsTrigger } from '@engenox/design-system/primitives';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { clsx } from 'clsx';
 import { AlertTriangle, CheckCircle, ChevronDown, Download, ExternalLink, FileText, History, Lock, Scale, Settings, Shield, User, XCircle } from 'lucide-react';
 import { Suspense } from 'react';
@@ -31,15 +32,16 @@ interface ConsentPurpose {
 interface ConsentRecord {
   id: string;
   tenantId: string;
-  purposeId: string;
+  subjectType: 'surface' | 'purpose';
+  subjectId: string;
   granted: boolean;
   grantedAt?: string;
   revokedAt?: string;
   version: string;
   ipAddress?: string;
   userAgent?: string;
-  method: 'EXPLICIT' | 'IMPLICIT' | 'GRANULAR' | 'BULK';
-  jurisdiction: Jurisdiction;
+  method: string;
+  jurisdiction: string;
   metadata?: Record<string, string>;
 }
 
@@ -150,30 +152,232 @@ const PURPOSES: ConsentPurpose[] = [
   },
 ];
 
-const MOCK_CONSENT_RECORDS: ConsentRecord[] = PURPOSES.map((p, i) => {
-    const isGranted = p.required || i < 3;
-    const base: Omit<ConsentRecord, 'grantedAt'> = {
-      id: `consent_${p.id}`,
-      tenantId: 'tenant_1',
-      purposeId: p.id,
-      granted: isGranted,
-      version: 'v1.2.0',
-      method: isGranted ? 'EXPLICIT' : 'GRANULAR',
-      jurisdiction: 'GDPR_EU',
-      metadata: { consentString: 'CPXxRfQPXxRfQAcBw...' },
-    };
-    return isGranted
-      ? { ...base, grantedAt: '2024-01-15T10:30:00Z' }
-      : base;
-  });
+interface PurposeConsentItem {
+  purposeId: string;
+  enabled: boolean;
+  required: boolean;
+  updatedAt?: string;
+}
 
-const MOCK_DSRs: DataSubjectRequest[] = [
-  { id: 'dsr_1', type: 'ACCESS', status: 'COMPLETED', submittedAt: '2024-01-10T09:00:00Z', completedAt: '2024-01-11T14:30:00Z', details: 'Full data export provided via secure link' },
-  { id: 'dsr_2', type: 'ERASURE', status: 'IN_PROGRESS', submittedAt: '2024-01-14T16:20:00Z', details: 'Erasure of perception logs for deleted brand card' },
-];
+interface SurfaceConsentItem {
+  surface: string;
+  status: 'GRANTED' | 'REVOKED' | 'ABSENT' | string;
+  strategy: string;
+  jurisdiction?: string;
+  grantedAt?: string;
+  revokedAt?: string;
+}
 
 function ConsentContent() {
+  const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = React.useState<string>('purposes');
+  const [consentFeedback, setConsentFeedback] = React.useState<string | null>(null);
+  const [showDsrForm, setShowDsrForm] = React.useState<boolean>(false);
+  const [dsrType, setDsrType] = React.useState<DataSubjectRequest['type']>('ACCESS');
+  const [dsrDetails, setDsrDetails] = React.useState<string>('');
+  const [jurisdiction, setJurisdiction] = React.useState<Jurisdiction>('GDPR_EU');
+  const [recordFilter, setRecordFilter] = React.useState<
+    'all' | 'surface' | 'purpose' | 'granted' | 'revoked'
+  >('all');
+
+  const consentQuery = useQuery({
+    queryKey: ['consent'],
+    queryFn: async () => {
+      const res = await fetch('/api/consent', { cache: 'no-store' });
+      if (!res.ok) {
+        throw new Error(`Failed to fetch consent ledger (${res.status})`);
+      }
+      return res.json() as Promise<{
+        tenantId?: string;
+        surfaces?: SurfaceConsentItem[];
+        purposes?: PurposeConsentItem[];
+        records?: ConsentRecord[];
+        dsrs?: DataSubjectRequest[];
+        live?: boolean;
+        error?: string;
+      }>;
+    },
+  });
+
+  const toggleConsentMutation = useMutation({
+    mutationFn: async (params: { surface: string; action: 'grant' | 'revoke' }) => {
+      const res = await fetch('/api/consent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          surface: params.surface,
+          action: params.action,
+          strategy: 'RCT_ELIGIBLE',
+          jurisdiction,
+        }),
+      });
+      const json = (await res.json()) as {
+        surface?: SurfaceConsentItem;
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(json.error ?? 'Failed to update surface consent');
+      }
+      return json;
+    },
+    onSuccess: (data, variables) => {
+      void queryClient.invalidateQueries({ queryKey: ['consent'] });
+      setConsentFeedback(
+        variables.action === 'revoke'
+          ? `${variables.surface} probe consent revoked — PerceptionService (:9090) now enforces 403 block on probes for this surface.`
+          : `${variables.surface} probe consent granted (${data.surface?.strategy ?? 'RCT_ELIGIBLE'}).`,
+      );
+    },
+    onError: (err) => {
+      setConsentFeedback(err instanceof Error ? err.message : 'Consent update failed');
+    },
+  });
+
+  const togglePurposeMutation = useMutation({
+    mutationFn: async (params: { purposeId: string; granted: boolean }) => {
+      const res = await fetch('/api/consent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          kind: 'purpose',
+          purposeId: params.purposeId,
+          granted: params.granted,
+          jurisdiction,
+        }),
+      });
+      const json = (await res.json()) as { purpose?: PurposeConsentItem; error?: string };
+      if (!res.ok) {
+        throw new Error(json.error ?? 'Failed to update purpose consent');
+      }
+      return json;
+    },
+    onSuccess: (_data, variables) => {
+      void queryClient.invalidateQueries({ queryKey: ['consent'] });
+      setConsentFeedback(
+        `Processing purpose "${variables.purposeId}" ${variables.granted ? 'enabled' : 'disabled'} and appended to Consent Records.`,
+      );
+    },
+    onError: (err) => {
+      setConsentFeedback(err instanceof Error ? err.message : 'Purpose update failed');
+    },
+  });
+
+  const submitDsrMutation = useMutation({
+    mutationFn: async (params: { type: DataSubjectRequest['type']; details: string }) => {
+      const res = await fetch('/api/consent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          kind: 'dsr',
+          type: params.type,
+          details: params.details,
+        }),
+      });
+      const json = (await res.json()) as { dsr?: DataSubjectRequest; error?: string };
+      if (!res.ok) {
+        throw new Error(json.error ?? 'Failed to submit data subject request');
+      }
+      return json;
+    },
+    onSuccess: (data) => {
+      void queryClient.invalidateQueries({ queryKey: ['consent'] });
+      setShowDsrForm(false);
+      setDsrDetails('');
+      setConsentFeedback(
+        `Submitted ${data.dsr?.type ?? 'DSR'} request (${data.dsr?.id ?? 'logged'}) to live Perception ledger.`,
+      );
+    },
+    onError: (err) => {
+      setConsentFeedback(err instanceof Error ? err.message : 'DSR submission failed');
+    },
+  });
+
+  const updateDsrStatusMutation = useMutation({
+    mutationFn: async (params: { dsrId: string; status: DataSubjectRequest['status'] }) => {
+      const res = await fetch('/api/consent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          kind: 'dsr_status',
+          dsrId: params.dsrId,
+          status: params.status,
+        }),
+      });
+      const json = (await res.json()) as { dsr?: DataSubjectRequest; error?: string };
+      if (!res.ok) {
+        throw new Error(json.error ?? 'Failed to update DSR status');
+      }
+      return json;
+    },
+    onSuccess: (data) => {
+      void queryClient.invalidateQueries({ queryKey: ['consent'] });
+      setConsentFeedback(
+        `Updated request ${data.dsr?.id ?? ''} to ${data.dsr?.status ?? 'updated'}.`,
+      );
+    },
+    onError: (err) => {
+      setConsentFeedback(err instanceof Error ? err.message : 'DSR status update failed');
+    },
+  });
+
+  const isLedgerLive = Boolean(consentQuery.data?.live);
+  const isLedgerOffline = !consentQuery.isLoading && consentQuery.data?.live === false;
+  const liveSurfaces: SurfaceConsentItem[] = consentQuery.data?.surfaces ?? [];
+
+  const livePurposeMap = React.useMemo(() => {
+    const map = new Map<string, PurposeConsentItem>();
+    for (const p of consentQuery.data?.purposes ?? []) {
+      map.set(p.purposeId, p);
+    }
+    return map;
+  }, [consentQuery.data?.purposes]);
+
+  const mergedPurposes = React.useMemo(
+    () =>
+      PURPOSES.map((p) => {
+        const liveItem = livePurposeMap.get(p.id);
+        return liveItem
+          ? { ...p, enabled: liveItem.required ? true : liveItem.enabled }
+          : p;
+      }),
+    [livePurposeMap],
+  );
+
+  const liveRecords: ConsentRecord[] = consentQuery.data?.records ?? [];
+  const filteredRecords: ConsentRecord[] = React.useMemo(() => {
+    if (recordFilter === 'all') return liveRecords;
+    if (recordFilter === 'surface') return liveRecords.filter((r) => r.subjectType === 'surface');
+    if (recordFilter === 'purpose') return liveRecords.filter((r) => r.subjectType === 'purpose');
+    if (recordFilter === 'granted') return liveRecords.filter((r) => r.granted);
+    return liveRecords.filter((r) => !r.granted);
+  }, [liveRecords, recordFilter]);
+  const liveDsrs: DataSubjectRequest[] = consentQuery.data?.dsrs ?? [];
+
+  const handleExportRecords = () => {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      tenantId: consentQuery.data?.tenantId ?? 'unknown',
+      live: Boolean(consentQuery.data?.live),
+      surfaces: liveSurfaces,
+      purposes: mergedPurposes.map((p) => ({
+        id: p.id,
+        name: p.name,
+        legalBasis: p.legalBasis,
+        required: p.required,
+        enabled: p.enabled,
+      })),
+      records: liveRecords,
+      dsrs: liveDsrs,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'engenox-consent-audit.json';
+    link.click();
+    URL.revokeObjectURL(url);
+    setConsentFeedback('Exported live GDPR consent & DSR audit bundle (engenox-consent-audit.json).');
+  };
 
   return (
     <div className="space-y-6">
@@ -186,28 +390,120 @@ function ConsentContent() {
             <br />All purposes tied to a legal basis; no dark patterns; withdrawal as easy as giving consent.
           </p>
         </div>
-        <div className="flex items-center gap-3">
-          <Button variant="secondary" size="sm" asChild>
-            <a href="/dashboard/consent/export">
-              <Download className="h-4 w-4 mr-2" />
-              Export Consent Records
-            </a>
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex items-center gap-2 text-body-xs text-text-muted">
+            <span>Jurisdiction</span>
+            <select
+              aria-label="Jurisdiction"
+              value={jurisdiction}
+              onChange={(e) => setJurisdiction(e.target.value as Jurisdiction)}
+              className="h-8 rounded-md border border-border bg-surface px-2.5 text-body-xs text-text"
+            >
+              <option value="GDPR_EU">GDPR (EU)</option>
+              <option value="UK_GDPR">UK GDPR</option>
+              <option value="CPRA_CA">CPRA (California)</option>
+              <option value="APPI_JP">APPI (Japan)</option>
+            </select>
+          </label>
+          <Button variant="secondary" size="sm" onClick={handleExportRecords}>
+            <Download className="h-4 w-4 mr-2" />
+            Export Consent Records
           </Button>
-          <Button variant="secondary" size="sm" asChild>
-            <a href="/dashboard/consent/policy">
-              <FileText className="h-4 w-4 mr-2" />
-              View Privacy Policy
-            </a>
+          <Button variant="secondary" size="sm" onClick={() => setActiveTab('policy')}>
+            <FileText className="h-4 w-4 mr-2" />
+            View Privacy Policy
           </Button>
         </div>
       </div>
+
+      {/* Live AI Surface Probe Consent Ledger (PerceptionService :9090) */}
+      <Panel variant="outlined" density="comfortable">
+        <PanelSection
+          title={
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Scale className="h-4 w-4 text-brand" />
+                <span>Live AI Surface Probe Consent Ledger</span>
+              </div>
+              <Badge variant={consentQuery.data?.live ? 'success' : 'warning'} size="xs">
+                {consentQuery.data?.live ? 'Perception Ledger Live (:9090)' : 'Offline Preview'}
+              </Badge>
+            </div>
+          }
+          description="Revocable per-surface probe consent. Revoking a surface immediately blocks PerceptionService probes with HTTP 403 and drops RCT_ELIGIBLE eligibility."
+        >
+          {isLedgerOffline && (
+            <div className="mb-4 p-3 rounded-lg border border-warning/40 bg-warning/10 text-body-xs text-warning flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              <span>
+                {consentQuery.data?.error ??
+                  'PerceptionService (:9090) unreachable — live consent controls are paused until the ledger is back online.'}
+              </span>
+            </div>
+          )}
+          {liveSurfaces.length === 0 ? (
+            <div className="p-4 rounded-lg border border-dashed border-border text-center text-body-xs text-text-muted">
+              {consentQuery.isLoading
+                ? 'Loading per-surface consent states from PerceptionService (:9090)...'
+                : 'No live surface records loaded while PerceptionService (:9090) is offline.'}
+            </div>
+          ) : (
+            <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              {liveSurfaces.map((item) => {
+                const isGranted = item.status === 'GRANTED';
+                return (
+                  <div
+                    key={item.surface}
+                    className={clsx(
+                      'p-3 rounded-lg border flex flex-col justify-between gap-2',
+                      isGranted
+                        ? 'border-success/30 bg-success/5'
+                        : 'border-critical/30 bg-critical/5',
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-body-xs font-semibold text-text">
+                        {item.surface}
+                      </span>
+                      <Switch
+                        checked={isGranted}
+                        disabled={!isLedgerLive || toggleConsentMutation.isPending}
+                        onCheckedChange={(checked) =>
+                          toggleConsentMutation.mutate({
+                            surface: item.surface,
+                            action: checked ? 'grant' : 'revoke',
+                          })
+                        }
+                        aria-label={`Toggle consent for ${item.surface}`}
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge variant={isGranted ? 'success' : 'critical'} size="xs">
+                        {item.status}
+                      </Badge>
+                      <Badge variant="outline" size="xs">
+                        {item.strategy}
+                      </Badge>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {consentFeedback && (
+            <p className="mt-3 text-body-xs text-text-muted bg-surface-muted/50 px-3 py-2 rounded border border-border">
+              {consentFeedback}
+            </p>
+          )}
+        </PanelSection>
+      </Panel>
 
       {/* Compliance Summary */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <CandorStat
           label="Active Purposes"
-          value={PURPOSES.filter(p => p.enabled).length}
-          unit={`/${PURPOSES.length}`}
+          value={mergedPurposes.filter(p => p.enabled).length}
+          unit={`/${mergedPurposes.length}`}
           honesty="high"
           honestyDetail={['All purposes have documented legal basis']}
         />
@@ -236,10 +532,10 @@ function ConsentContent() {
       {/* Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab} data-testid="consent-tabs">
         <TabsList>
-          <TabsTrigger value="purposes" data-testid="purpose-tab" data-purpose="analytics">Purposes & Granular Consent</TabsTrigger>
-          <TabsTrigger value="records" data-testid="purpose-tab" data-purpose="personalization">Consent Records</TabsTrigger>
-          <TabsTrigger value="dsr" data-testid="purpose-tab" data-purpose="marketing">Data Subject Requests</TabsTrigger>
-          <TabsTrigger value="policy" data-testid="purpose-tab" data-purpose="fraud_prevention">Policy & Transfers</TabsTrigger>
+          <TabsTrigger value="purposes" data-testid="purpose-tab" data-purpose="perception_probing">Purposes & Granular Consent</TabsTrigger>
+          <TabsTrigger value="records" data-testid="purpose-tab" data-purpose="entity_extraction">Consent Records</TabsTrigger>
+          <TabsTrigger value="dsr" data-testid="purpose-tab" data-purpose="conflict_adjudication">Data Subject Requests</TabsTrigger>
+          <TabsTrigger value="policy" data-testid="purpose-tab" data-purpose="intervention_drafting">Policy & Transfers</TabsTrigger>
         </TabsList>
 
         {/* Purposes Tab */}
@@ -255,8 +551,15 @@ function ConsentContent() {
               description="Each purpose has a documented legal basis (GDPR Art. 6), data categories, retention, and processors. Required purposes cannot be disabled."
             >
               <div className="space-y-4">
-                {PURPOSES.map((purpose) => (
-                  <PurposeCard key={purpose.id} purpose={purpose} />
+                {mergedPurposes.map((purpose) => (
+                  <PurposeCard
+                    key={purpose.id}
+                    purpose={purpose}
+                    disabled={!isLedgerLive || togglePurposeMutation.isPending}
+                    onToggle={(granted) =>
+                      togglePurposeMutation.mutate({ purposeId: purpose.id, granted })
+                    }
+                  />
                 ))}
               </div>
             </PanelSection>
@@ -268,18 +571,56 @@ function ConsentContent() {
           <Panel variant="outlined" density="comfortable">
             <PanelSection
               title={
-                <div className="flex items-center gap-2">
-                  <FileText className="h-4 w-4 text-brand" />
-                  <span>Consent Records (Art. 7 GDPR)</span>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <FileText className="h-4 w-4 text-brand" />
+                    <span>Consent Records (Art. 7 GDPR)</span>
+                  </div>
+                  <Badge variant={consentQuery.data?.live ? 'success' : 'warning'} size="xs">
+                    {liveRecords.length} live event{liveRecords.length === 1 ? '' : 's'}
+                  </Badge>
                 </div>
               }
-              description="Immutable log of every consent decision. Includes version, method, timestamp, IP, user agent. Exportable for DPA audits."
+              description="Append-only log of consent decisions recorded by PerceptionService (:9090). Toggle any AI surface or processing purpose to append a timestamped event."
             >
-              <div className="space-y-3">
-                {MOCK_CONSENT_RECORDS.map((record) => (
-                  <ConsentRecordRow key={record.id} record={record} />
-                ))}
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { key: 'all', label: 'All Events' },
+                      { key: 'surface', label: 'Surfaces' },
+                      { key: 'purpose', label: 'Purposes' },
+                      { key: 'granted', label: 'Granted' },
+                      { key: 'revoked', label: 'Revoked' },
+                    ] as const
+                  ).map((opt) => (
+                    <Button
+                      key={opt.key}
+                      variant={recordFilter === opt.key ? 'secondary' : 'ghost'}
+                      size="sm"
+                      onClick={() => setRecordFilter(opt.key)}
+                    >
+                      {opt.label}
+                    </Button>
+                  ))}
+                </div>
+                <span className="text-body-xs text-text-muted">
+                  Showing {filteredRecords.length} of {liveRecords.length}
+                </span>
               </div>
+              {filteredRecords.length === 0 ? (
+                <div className="p-6 rounded-lg border border-dashed border-border text-center text-body-sm text-text-muted">
+                  {liveRecords.length === 0
+                    ? 'No recorded consent events yet — toggle any AI surface or processing purpose above to append a live GDPR Art. 7 audit record.'
+                    : 'No consent records match the selected filter.'}
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {filteredRecords.map((record) => (
+                    <ConsentRecordRow key={record.id} record={record} />
+                  ))}
+                </div>
+              )}
             </PanelSection>
           </Panel>
         </TabsContent>
@@ -289,25 +630,106 @@ function ConsentContent() {
           <Panel variant="outlined" density="comfortable">
             <PanelSection
               title={
-                <div className="flex items-center gap-2">
-                  <User className="h-4 w-4 text-brand" />
-                  <span>Data Subject Requests (Art. 15-22 GDPR)</span>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <User className="h-4 w-4 text-brand" />
+                    <span>Data Subject Requests (Art. 15-22 GDPR)</span>
+                  </div>
+                  <Badge variant={consentQuery.data?.live ? 'success' : 'warning'} size="xs">
+                    {liveDsrs.length} tracked
+                  </Badge>
                 </div>
               }
               description="Track and fulfill access, rectification, erasure, restriction, portability, objection, and automated decision-making requests. 30-day SLA (extendable to 90)."
             >
-              <div className="space-y-3">
-                {MOCK_DSRs.map((dsr) => (
-                  <DSRRow key={dsr.id} dsr={dsr} />
-                ))}
-              </div>
-              <div className="mt-6 pt-6 border-t border-border">
-                <Button variant="secondary" size="sm" asChild>
-                  <a href="/dashboard/consent/dsr/new">
+              {liveDsrs.length === 0 ? (
+                <div className="p-6 rounded-lg border border-dashed border-border text-center text-body-sm text-text-muted">
+                  No data subject requests submitted yet. Use Submit New Request below to file a live GDPR Art. 15–22 request.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {liveDsrs.map((dsr) => (
+                    <DSRRow
+                      key={dsr.id}
+                      dsr={dsr}
+                      isUpdating={!isLedgerLive || updateDsrStatusMutation.isPending}
+                      onUpdateStatus={(status) =>
+                        updateDsrStatusMutation.mutate({ dsrId: dsr.id, status })
+                      }
+                    />
+                  ))}
+                </div>
+              )}
+              <div className="mt-6 pt-6 border-t border-border space-y-4">
+                {!showDsrForm ? (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={!isLedgerLive}
+                    onClick={() => setShowDsrForm(true)}
+                  >
                     <User className="h-4 w-4 mr-2" />
                     Submit New Request
-                  </a>
-                </Button>
+                  </Button>
+                ) : (
+                  <div className="p-4 rounded-lg border border-border bg-surface-muted/40 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <p className="text-body-sm font-semibold text-text">
+                        New Data Subject Request (GDPR Art. 15–22)
+                      </p>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setShowDsrForm(false)}
+                      >
+                        Cancel
+                      </Button>
+                    </div>
+                    <div className="grid sm:grid-cols-3 gap-3">
+                      <label className="block space-y-1 text-body-xs">
+                        <span className="text-text-muted">Request Type</span>
+                        <select
+                          value={dsrType}
+                          onChange={(e) => setDsrType(e.target.value as DataSubjectRequest['type'])}
+                          className="w-full h-9 rounded-md border border-border bg-surface px-2.5 text-body-xs text-text"
+                        >
+                          <option value="ACCESS">Access (Art. 15)</option>
+                          <option value="RECTIFICATION">Rectification (Art. 16)</option>
+                          <option value="ERASURE">Erasure (Art. 17)</option>
+                          <option value="RESTRICTION">Restriction (Art. 18)</option>
+                          <option value="PORTABILITY">Portability (Art. 20)</option>
+                          <option value="OBJECTION">Objection (Art. 21)</option>
+                          <option value="AUTOMATED_DECISION">Automated Decision (Art. 22)</option>
+                        </select>
+                      </label>
+                      <label className="block space-y-1 text-body-xs sm:col-span-2">
+                        <span className="text-text-muted">Scope / Details *</span>
+                        <input
+                          type="text"
+                          value={dsrDetails}
+                          onChange={(e) => setDsrDetails(e.target.value)}
+                          placeholder="e.g., Export all perception probe logs for tenant-founder-1"
+                          className="w-full h-9 rounded-md border border-border bg-surface px-3 text-body-xs text-text"
+                        />
+                      </label>
+                    </div>
+                    <div className="flex justify-end gap-2">
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        disabled={!isLedgerLive || submitDsrMutation.isPending || dsrDetails.trim().length < 3}
+                        onClick={() =>
+                          submitDsrMutation.mutate({
+                            type: dsrType,
+                            details: dsrDetails.trim(),
+                          })
+                        }
+                      >
+                        {submitDsrMutation.isPending ? 'Submitting...' : 'Submit DSR to Ledger'}
+                      </Button>
+                    </div>
+                  </div>
+                )}
               </div>
             </PanelSection>
           </Panel>
@@ -411,7 +833,16 @@ function ConsentContent() {
   );
 }
 
-function PurposeCard({ purpose }: { purpose: ConsentPurpose }) {
+function PurposeCard({
+  purpose,
+  disabled,
+  onToggle,
+}: {
+  purpose: ConsentPurpose;
+  disabled?: boolean;
+  onToggle: (granted: boolean) => void;
+}) {
+  const [showDetails, setShowDetails] = React.useState(false);
   const basisColors = {
     CONSENT: 'text-brand bg-brand/10 border-brand/20',
     LEGITIMATE_INTEREST: 'text-warning bg-warning/10 border-warning/20',
@@ -444,8 +875,8 @@ function PurposeCard({ purpose }: { purpose: ConsentPurpose }) {
             data-testid="grant-consent-btn"
             data-purpose={purpose.id}
             checked={purpose.enabled}
-            onCheckedChange={() => {}}
-            disabled={purpose.required}
+            onCheckedChange={(checked) => onToggle(checked)}
+            disabled={purpose.required || Boolean(disabled)}
             aria-label={`Toggle ${purpose.name}`}
           />
         </div>
@@ -471,12 +902,30 @@ function PurposeCard({ purpose }: { purpose: ConsentPurpose }) {
           </div>
         )}
         <div className="pt-4">
-          <Button data-testid="revoke-consent-btn" data-purpose={purpose.id} variant="ghost" size="sm" asChild>
-            <a href={`/dashboard/consent/purpose/${purpose.id}`}>
-              <Settings className="h-3.5 w-3.5 mr-1.5" />
-              Configure
-            </a>
+          <Button
+            data-testid="revoke-consent-btn"
+            data-purpose={purpose.id}
+            variant="ghost"
+            size="sm"
+            onClick={() => setShowDetails((prev) => !prev)}
+          >
+            <Settings className="h-3.5 w-3.5 mr-1.5" />
+            {showDetails ? 'Hide Details' : 'Inspect Governance Details'}
           </Button>
+          {showDetails && (
+            <div className="mt-3 p-3 rounded border border-border bg-surface-muted/40 text-body-xs text-text-muted space-y-1">
+              <p>
+                Purpose ID: <span className="font-mono text-text">{purpose.id}</span> · Legal basis:{' '}
+                <span className="font-mono text-text">{purpose.legalBasis}</span> · Status:{' '}
+                <span className="font-mono text-text">{purpose.enabled ? 'ENABLED' : 'DISABLED'}</span>
+              </p>
+              <p>
+                {purpose.required
+                  ? 'Mandatory under service contract/security obligation and locked ON by PerceptionService (:9090).'
+                  : 'Optional purpose persisted in PerceptionService (:9090); disabling blocks non-essential processing and writes an Art. 7 revocation record.'}
+              </p>
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -484,34 +933,48 @@ function PurposeCard({ purpose }: { purpose: ConsentPurpose }) {
 }
 
 function ConsentRecordRow({ record }: { record: ConsentRecord }) {
-  const purpose = PURPOSES.find(p => p.id === record.purposeId);
+  const purpose = record.subjectType === 'purpose' ? PURPOSES.find((p) => p.id === record.subjectId) : undefined;
+  const displayName =
+    purpose?.name ?? (record.subjectType === 'surface' ? `AI Surface: ${record.subjectId}` : record.subjectId);
   return (
-    <div data-testid="consent-record" data-purpose={record.purposeId} className="flex items-center justify-between p-4 bg-surface-muted/50 rounded-lg border border-border/50">
+    <div data-testid="consent-record" data-purpose={record.subjectId} className="flex items-center justify-between p-4 bg-surface-muted/50 rounded-lg border border-border/50">
       <div className="flex items-center gap-4">
         <div className={clsx('w-10 h-10 rounded-full flex items-center justify-center', record.granted ? 'bg-success/10' : 'bg-critical/10')}>
           {record.granted ? <CheckCircle className="h-5 w-5 text-success" /> : <XCircle className="h-5 w-5 text-critical" />}
         </div>
         <div>
-          <p className="font-medium text-text">{purpose?.name ?? record.purposeId}</p>
-          <p className="text-body-xs text-text-muted flex items-center gap-2">
+          <div className="flex items-center gap-2">
+            <p className="font-medium text-text">{displayName}</p>
+            <Badge variant="outline" size="xs">{record.subjectType}</Badge>
+          </div>
+          <p className="text-body-xs text-text-muted flex flex-wrap items-center gap-2">
             <span className="font-mono">{record.version}</span>
             <span>•</span>
             <span>{record.method}</span>
             <span>•</span>
             <span>{record.jurisdiction}</span>
-            {record.grantedAt && <><span>•</span> <span>Granted {new Date(record.grantedAt).toLocaleDateString()}</span></>}
-            {record.revokedAt && <><span>•</span> <span className="text-critical">Revoked {new Date(record.revokedAt).toLocaleDateString()}</span></>}
+            {record.grantedAt && <><span>•</span> <span>Granted {new Date(record.grantedAt).toLocaleString()}</span></>}
+            {record.revokedAt && <><span>•</span> <span className="text-critical">Revoked {new Date(record.revokedAt).toLocaleString()}</span></>}
           </p>
         </div>
       </div>
       <Badge variant={record.granted ? 'success' : 'outline'} size="sm">
-        {record.granted ? 'Granted' : 'Denied'}
+        {record.granted ? 'Granted' : 'Revoked'}
       </Badge>
     </div>
   );
 }
 
-function DSRRow({ dsr }: { dsr: DataSubjectRequest }) {
+function DSRRow({
+  dsr,
+  isUpdating,
+  onUpdateStatus,
+}: {
+  dsr: DataSubjectRequest;
+  isUpdating?: boolean;
+  onUpdateStatus: (status: DataSubjectRequest['status']) => void;
+}) {
+  const [expanded, setExpanded] = React.useState(false);
   const statusColors = {
     PENDING: 'text-warning bg-warning/10 border-warning/20',
     IN_PROGRESS: 'text-brand bg-brand/10 border-brand/20',
@@ -531,25 +994,69 @@ function DSRRow({ dsr }: { dsr: DataSubjectRequest }) {
   const Icon = typeIcons[dsr.type];
 
   return (
-    <div data-testid="dsr-request" data-type={dsr.type.toLowerCase()} className="flex items-center justify-between p-4 bg-surface-muted/50 rounded-lg border border-border/50">
-      <div className="flex items-center gap-4">
-        <Icon className="h-5 w-5 text-brand" />
-        <div>
-          <p className="font-medium text-text">{dsr.type.replace('_', ' ')}</p>
-          <p className="text-body-xs text-text-muted">Submitted {new Date(dsr.submittedAt).toLocaleString()}</p>
+    <div data-testid="dsr-request" data-type={dsr.type.toLowerCase()} className="p-4 bg-surface-muted/50 rounded-lg border border-border/50 space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-4">
+          <Icon className="h-5 w-5 text-brand" />
+          <div>
+            <p className="font-medium text-text">{dsr.type.replace('_', ' ')}</p>
+            <p className="text-body-xs text-text-muted">Submitted {new Date(dsr.submittedAt).toLocaleString()}</p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant="outline" size="sm" className={statusColors[dsr.status]}>
+            {dsr.status.replace('_', ' ')}
+          </Badge>
+          {dsr.completedAt && (
+            <span className="text-body-xs text-text-muted">Completed {new Date(dsr.completedAt).toLocaleDateString()}</span>
+          )}
+          {dsr.status === 'PENDING' && (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={Boolean(isUpdating)}
+              onClick={() => onUpdateStatus('IN_PROGRESS')}
+            >
+              Start Processing
+            </Button>
+          )}
+          {(dsr.status === 'PENDING' || dsr.status === 'IN_PROGRESS') && (
+            <>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={Boolean(isUpdating)}
+                onClick={() => onUpdateStatus('COMPLETED')}
+              >
+                Mark Completed
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={Boolean(isUpdating)}
+                onClick={() => onUpdateStatus('REJECTED')}
+              >
+                Reject
+              </Button>
+            </>
+          )}
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-8 w-8 p-0"
+            aria-label="View details"
+            onClick={() => setExpanded((prev) => !prev)}
+          >
+            <History className="h-4 w-4" />
+          </Button>
         </div>
       </div>
-      <div className="flex items-center gap-3">
-        <Badge variant="outline" size="sm" className={statusColors[dsr.status]}>
-          {dsr.status.replace('_', ' ')}
-        </Badge>
-        {dsr.completedAt && (
-          <span className="text-body-xs text-text-muted">Completed {new Date(dsr.completedAt).toLocaleDateString()}</span>
-        )}
-        <Button variant="ghost" size="sm" className="h-8 w-8 p-0" aria-label="View details">
-          <History className="h-4 w-4" />
-        </Button>
-      </div>
+      {(expanded || dsr.details) && (
+        <p className="text-body-xs text-text-muted pl-9">
+          <span className="font-mono text-text">{dsr.id}</span>
+          {dsr.details ? ` — ${dsr.details}` : ''}
+        </p>
+      )}
     </div>
   );
 }

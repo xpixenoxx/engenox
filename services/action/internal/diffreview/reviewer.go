@@ -26,6 +26,7 @@ type Reviewer struct {
 	urlPattern         *regexp.Regexp
 	redirectPattern    *regexp.Regexp
 	scriptPattern      *regexp.Regexp
+	htmlScriptPattern  *regexp.Regexp
 	packageJSONPattern *regexp.Regexp
 }
 
@@ -40,6 +41,9 @@ func NewReviewer(cfg Config) *Reviewer {
 		),
 		scriptPattern: regexp.MustCompile(
 			`["']scripts["']\s*:`,
+		),
+		htmlScriptPattern: regexp.MustCompile(
+			`(?i)<\s*script\b`,
 		),
 		packageJSONPattern: regexp.MustCompile(
 			`["'](?:dependencies|devDependencies|peerDependencies|optionalDependencies)["']\s*:`,
@@ -113,6 +117,10 @@ func (r *Reviewer) Review(diff string, targetSurface string) ReviewResult {
 			for _, line := range hunk.AddedLines {
 				if r.scriptPattern.MatchString(line) || r.packageJSONPattern.MatchString(line) {
 					reasons = append(reasons, "Package.json or script change detected in non-package.json file")
+					violatingFiles = append(violatingFiles, hunk.Path)
+				}
+				if r.htmlScriptPattern.MatchString(line) {
+					reasons = append(reasons, "Inline <script> tag detected in added content")
 					violatingFiles = append(violatingFiles, hunk.Path)
 				}
 			}

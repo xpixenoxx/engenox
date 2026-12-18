@@ -7,14 +7,13 @@ import { HoverCard, HoverCardTrigger, HoverCardContent } from '../primitives';
 import { Separator } from '../primitives';
 import { Badge } from '../primitives/Badge';
 import { IntegrityChip } from './IntegrityChip';
-import { type ProvenanceEntry, type EvidenceCitation } from './types';
 
-interface ProvenanceStripProps {
+interface ProvenanceStripProps extends React.HTMLAttributes<HTMLDivElement> {
   entries: ProvenanceEntry[];
   density?: 'compact' | 'comfortable';
   maxVisible?: number;
   showIntegrity?: boolean;
-  onEntryClick?: (entry: ProvenanceEntry) => void;
+  onEntryClick?: ((entry: ProvenanceEntry) => void) | undefined;
 }
 
 export const ProvenanceStrip = React.forwardRef<HTMLDivElement, ProvenanceStripProps>(
@@ -39,7 +38,10 @@ export const ProvenanceStrip = React.forwardRef<HTMLDivElement, ProvenanceStripP
             <button
               type="button"
               className="text-brand hover:text-brand/80 font-medium underline-offset-2 hover:underline"
-              onClick={() => onEntryClick?.(entries[maxVisible])}
+              onClick={() => {
+                const nextEntry = entries[maxVisible];
+                if (nextEntry) onEntryClick?.(nextEntry);
+              }}
             >
               +{hiddenCount} more evidence items
             </button>
@@ -56,7 +58,7 @@ interface ProvenanceEntryItemProps {
   index: number;
   density: 'compact' | 'comfortable';
   showIntegrity: boolean;
-  onClick?: (entry: ProvenanceEntry) => void;
+  onClick?: ((entry: ProvenanceEntry) => void) | undefined;
 }
 
 function ProvenanceEntryItem({ entry, index, density, showIntegrity, onClick }: ProvenanceEntryItemProps) {
@@ -94,26 +96,33 @@ function ProvenanceEntryItem({ entry, index, density, showIntegrity, onClick }: 
     </div>
   );
 
-  if (onClick) {
-    return (
-      <HoverCard>
-        <HoverCardTrigger asChild>
+  return (
+    <HoverCard>
+      <HoverCardTrigger asChild>
+        {onClick ? (
           <button
             type="button"
-            className={clsx('w-full text-left transition-colors', 'hover:bg-provenance-bg/80 rounded-md', content.props.className)}
+            className="w-full text-left transition-colors hover:bg-provenance-bg/80 rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
             onClick={() => onClick(entry)}
           >
             {content}
           </button>
-        </HoverCardTrigger>
-        <HoverCardContent align="start" sideOffset={8} className="w-80 max-h-60 overflow-auto">
-          <ProvenanceDetail entry={entry} />
-        </HoverCardContent>
-      </HoverCard>
-    );
-  }
-
-  return <div>{content}</div>;
+        ) : (
+          <div
+            tabIndex={0}
+            role="button"
+            aria-label={`Inspect provenance audit for ${entry.sourceId}`}
+            className="w-full text-left transition-colors hover:bg-provenance-bg/80 rounded-md cursor-help focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+          >
+            {content}
+          </div>
+        )}
+      </HoverCardTrigger>
+      <HoverCardContent align="start" sideOffset={8} className="w-80 max-h-60 overflow-auto">
+        <ProvenanceDetail entry={entry} />
+      </HoverCardContent>
+    </HoverCard>
+  );
 }
 
 interface ProvenanceDetailProps {
@@ -137,7 +146,7 @@ function ProvenanceDetail({ entry }: ProvenanceDetailProps) {
         <div className="space-y-1">
           <p className="font-medium text-text">Evidence</p>
           <ul className="space-y-1 pl-4 list-disc text-text-muted">
-            {entry.evidence.map((e, i) => (
+            {entry.evidence.map((e: string, i: number) => (
               <li key={i} className="text-body-xs">{e}</li>
             ))}
           </ul>

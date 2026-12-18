@@ -1,0 +1,16 @@
+# infra/kustomize/overlays/prod/infra/kustomization.yaml
+# Production infrastructure overlay for Argo CD engenox-prod-infra
+
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../dev/infra/namespace.yaml
+  - ../../dev/infra/cnpg-cluster.yaml
+  - ../../dev/infra/valkey.yaml
+  - ../../dev/infra/redpanda.yaml
+  - ../../dev/infra/temporal.yaml
+
+commonLabels:
+  app.kubernetes.io/part-of: engenox
+  environment: prod

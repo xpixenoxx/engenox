@@ -12,14 +12,14 @@ import * as React from 'react';
 
 const navigation = [
   { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
-  { name: 'Perception', href: '/dashboard/perception', icon: Search },
-  { name: 'Conflicts', href: '/dashboard/conflicts', icon: AlertTriangle },
-  { name: 'Interventions', href: '/dashboard/interventions', icon: Zap },
-  { name: 'Consent', href: '/dashboard/consent', icon: Scale },
-  { name: 'Brand Card', href: '/dashboard/brand-card', icon: FileText },
-  { name: 'Report', href: '/dashboard/report', icon: BarChart2 },
-  { name: 'Competitors', href: '/dashboard/competitors', icon: Users },
-  { name: 'Settings', href: '/dashboard/settings', icon: Settings },
+  { name: 'Perception', href: '/perception', icon: Search },
+  { name: 'Conflicts', href: '/conflicts', icon: AlertTriangle },
+  { name: 'Interventions', href: '/interventions', icon: Zap },
+  { name: 'Consent', href: '/consent', icon: Scale },
+  { name: 'Brand Card', href: '/brand-card', icon: FileText },
+  { name: 'Report', href: '/report', icon: BarChart2 },
+  { name: 'Competitors', href: '/competitors', icon: Users },
+  { name: 'Settings', href: '/settings', icon: Settings },
 ];
 
 export default function DashboardLayout({
@@ -77,17 +77,15 @@ export default function DashboardLayout({
 
         <nav className="p-4 space-y-1" aria-label="Dashboard navigation">
           {navigation.map((item) => {
-            const isActive = pathname === item.href || pathname.startsWith(`${item.href}/`);
-            const testIdMap: Record<string, string> = {
-              Conflicts: 'nav-conflicts',
-              Consent: 'nav-consent',
-              Interventions: 'nav-interventions',
-            };
+            const isActive =
+              item.href === '/dashboard'
+                ? pathname === '/dashboard'
+                : pathname === item.href || pathname.startsWith(`${item.href}/`);
             return (
               <Link
                 key={item.name}
                 href={item.href}
-                data-testid={testIdMap[item.name] || undefined}
+                data-testid={`nav-${item.name.toLowerCase().replace(/\s+/g, '-')}`}
                 className={clsx(
                   'flex items-center gap-3 px-3 py-2.5 rounded-lg text-body-sm font-medium transition-colors',
                   isActive

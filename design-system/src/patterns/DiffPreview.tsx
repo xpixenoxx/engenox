@@ -41,20 +41,51 @@ interface DiffPreviewProps {
   className?: string;
 }
 
+function formatDiffsForClipboard(diffs: FileDiff[]): string {
+  return diffs
+    .map((diff) => {
+      if (diff.binary) {
+        return `Binary files a/${diff.oldPath ?? diff.path} and b/${diff.newPath ?? diff.path} differ`;
+      }
+      const header = [`--- a/${diff.oldPath ?? diff.path}`, `+++ b/${diff.newPath ?? diff.path}`];
+      const hunks = diff.hunks.map((hunk) => {
+        const range = `@@ -${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@`;
+        const body = hunk.lines.map((line) => {
+          if (line.type === 'added') return `+${line.content}`;
+          if (line.type === 'removed') return `-${line.content}`;
+          return ` ${line.content}`;
+        });
+        return [range, ...body].join('\n');
+      });
+      return [...header, ...hunks].join('\n');
+    })
+    .join('\n\n');
+}
+
 export const DiffPreview = React.forwardRef<HTMLDivElement, DiffPreviewProps>(
   ({ className, diffs, defaultView = 'unified', showLineNumbers = true, maxLinesPerFile = 200, onViewChange, ...props }, ref) => {
     const [view, setView] = React.useState<'unified' | 'split'>(defaultView);
+    const [copied, setCopied] = React.useState(false);
 
     const handleViewChange = (newView: 'unified' | 'split') => {
       setView(newView);
       onViewChange?.(newView);
     };
 
+    const handleCopyDiff = () => {
+      const text = formatDiffsForClipboard(diffs);
+      if (!text || typeof navigator === 'undefined' || !navigator.clipboard) return;
+      void navigator.clipboard.writeText(text).then(() => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1500);
+      });
+    };
+
     return (
-      <Panel variant="outlined" density="compact" className={clsx('w-full', className)} {...props}>
-        <div className="flex items-center justify-between mb-3">
-          <div className="flex items-center gap-4">
-            <Tabs value={view} onValueChange={handleViewChange} className="w-auto">
+      <Panel ref={ref} variant="outlined" density="compact" className={clsx('w-full', className)} {...props}>
+        <Tabs value={view} onValueChange={(v) => handleViewChange(v as 'unified' | 'split')} className="w-full">
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-4">
               <TabsList className="bg-transparent p-0">
                 <TabsTrigger value="unified" className="px-3 py-1.5 text-body-xs">
                   Unified
@@ -63,28 +94,28 @@ export const DiffPreview = React.forwardRef<HTMLDivElement, DiffPreviewProps>(
                   Split
                 </TabsTrigger>
               </TabsList>
-            </Tabs>
-            {diffs.some((d) => d.status === 'renamed') && (
-              <Badge variant="outline" size="xs">
-                {diffs.filter((d) => d.status === 'renamed').length} renamed
-              </Badge>
-            )}
+              {diffs.some((d) => d.status === 'renamed') && (
+                <Badge variant="outline" size="xs">
+                  {diffs.filter((d) => d.status === 'renamed').length} renamed
+                </Badge>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <Button type="button" variant="ghost" size="xs" onClick={handleCopyDiff}>
+                <CopyIcon className="h-3 w-3" aria-hidden="true" />
+                {copied ? 'Copied' : 'Copy Diff'}
+              </Button>
+            </div>
           </div>
-          <div className="flex items-center gap-2">
-            <Button variant="ghost" size="xs">
-              <CopyIcon className="h-3 w-3" aria-hidden="true" />
-              Copy Diff
-            </Button>
-          </div>
-        </div>
 
-        <TabsContent value="unified" className="mt-2">
-          <UnifiedDiffView diffs={diffs} showLineNumbers={showLineNumbers} maxLinesPerFile={maxLinesPerFile} />
-        </TabsContent>
+          <TabsContent value="unified" className="mt-2">
+            <UnifiedDiffView diffs={diffs} showLineNumbers={showLineNumbers} maxLinesPerFile={maxLinesPerFile} />
+          </TabsContent>
 
-        <TabsContent value="split" className="mt-2">
-          <SplitDiffView diffs={diffs} showLineNumbers={showLineNumbers} maxLinesPerFile={maxLinesPerFile} />
-        </TabsContent>
+          <TabsContent value="split" className="mt-2">
+            <SplitDiffView diffs={diffs} showLineNumbers={showLineNumbers} maxLinesPerFile={maxLinesPerFile} />
+          </TabsContent>
+        </Tabs>
       </Panel>
     );
   }
@@ -124,7 +155,7 @@ function lineClassName(type: DiffLine['type']): string {
   }
 }
 
-function statusVariant(status: FileDiff['status']): BadgeProps['variant'] {
+function statusVariant(status: FileDiff['status']): 'default' | 'success' | 'warning' | 'critical' | 'outline' | 'brand' {
   switch (status) {
     case 'added':
       return 'success';
@@ -212,8 +243,9 @@ function FileDiffSplit({ diff, showLineNumbers, maxLines }: { diff: FileDiff; sh
     );
   }
 
-  const leftLines: (DiffLine & { lineNumber?: number })[] = [];
-  const rightLines: (DiffLine & { lineNumber?: number })[] = [];
+  type SplitDiffLine = Omit<DiffLine, 'lineNumber'> & { lineNumber?: number | undefined };
+  const leftLines: SplitDiffLine[] = [];
+  const rightLines: SplitDiffLine[] = [];
 
   diff.hunks.forEach((hunk) => {
     hunk.lines.forEach((line) => {

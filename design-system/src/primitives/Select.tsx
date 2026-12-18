@@ -11,6 +11,7 @@ interface SelectProps extends React.ComponentPropsWithoutRef<typeof SelectPrimit
   helperText?: string;
   errorText?: string;
   placeholder?: string;
+  className?: string;
 }
 
 const Select = React.forwardRef<HTMLDivElement, SelectProps>(

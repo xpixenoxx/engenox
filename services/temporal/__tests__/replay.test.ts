@@ -6,11 +6,13 @@
 // Cites: 00 §2 inv 3, 11 §2, 25 §3 M3 #15, ADR-0007.
 
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+process.env.TEMPORAL_ALLOW_FALLBACK = "true";
 import { Client } from "@temporalio/client";
 import { Worker, NativeConnection } from "@temporalio/worker";
 import { create } from "@bufbuild/protobuf";
 import { atlasCycle } from "../src/workflows/atlasCycle.js";
 import * as activities from "../src/activities/atlasCycleActivities.js";
+import * as interventionActivities from "../src/activities/interventionSagaActivities.js";
 import { StartAtlasCycleRequestSchema } from "@engenox/contracts/service/v1/controlplane";
 
 const TEMPORAL_ADDRESS = process.env.TEMPORAL_ADDRESS ?? "localhost:7233";
@@ -31,9 +33,10 @@ async function setupTemporal() {
     worker = await Worker.create({
       connection: nativeConnection,
       taskQueue: TASK_QUEUE,
-      workflowsPath: require.resolve("../src/workflows/atlasCycle.js"),
+      workflowsPath: require.resolve("../src/workflows/index.js"),
       activities: {
         ...activities,
+        ...interventionActivities,
       },
     });
     temporalAvailable = true;
@@ -91,9 +94,10 @@ describe("M3 Integration: Temporal Replay Durability", () => {
       worker = await Worker.create({
         connection: nativeConnection,
         taskQueue: TASK_QUEUE,
-        workflowsPath: require.resolve("../src/workflows/atlasCycle.js"),
+        workflowsPath: require.resolve("../src/workflows/index.js"),
         activities: {
           ...activities,
+          ...interventionActivities,
         },
       });
 
@@ -141,9 +145,10 @@ describe("M3 Integration: Temporal Replay Durability", () => {
       worker = await Worker.create({
         connection: nativeConnection,
         taskQueue: TASK_QUEUE,
-        workflowsPath: require.resolve("../src/workflows/atlasCycle.js"),
+        workflowsPath: require.resolve("../src/workflows/index.js"),
         activities: {
           ...activities,
+          ...interventionActivities,
         },
       });
 

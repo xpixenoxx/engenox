@@ -45,68 +45,83 @@ export const CandorStat = React.memo(function CandorStat({
     low: 'text-critical bg-critical/10 border-critical/20',
   };
 
+  const hasHonestySurface = Boolean(onHonestyToggle || (honestyDetail && honestyDetail.length > 0));
+
   return (
-    <div className={clsx('p-4 rounded-lg border bg-surface-raised', className)}>
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 mb-1">
-            <span className="text-body-sm font-medium text-text">{label}</span>
-            {ci && (
-              <Badge variant="outline" size="xs" className="whitespace-nowrap">
-                CI {Math.round((ci.level ?? 0.95) * 100)}%
-              </Badge>
-            )}
-          </div>
-          <div className="flex items-baseline gap-1">
-            <span className="text-display-sm font-mono tabular-nums text-text">{value}</span>
-            {unit && <span className="text-body-sm text-text-muted">{unit}</span>}
-          </div>
-          {ci && (
-            <div className="mt-1 text-body-xs text-text-muted font-mono">
-              [{ci.lower.toFixed(2)}, {ci.upper.toFixed(2)}]
-            </div>
-          )}
-          {delta && (
-            <div className={clsx('mt-1.5 flex items-center gap-1 text-body-xs font-medium', delta.trend === 'up' ? 'text-success' : delta.trend === 'down' ? 'text-critical' : 'text-text-muted')}>
-              <span aria-hidden="true">{delta.trend === 'up' ? '↑' : delta.trend === 'down' ? '↓' : '→'}</span>
-              <span>{Math.abs(delta.value).toFixed(1)}% vs {delta.label}</span>
-            </div>
+    <div className={clsx('p-4 rounded-lg border bg-surface-raised flex flex-col justify-between min-w-0', className)}>
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 mb-2">
+          <span className="text-body-sm font-semibold text-text leading-snug">{label}</span>
+          {hasHonestySurface && (
+            <HoverCard>
+              <HoverCardTrigger asChild>
+                <button
+                  type="button"
+                  className="inline-flex shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded"
+                  aria-label={`Honesty details (${honesty})`}
+                >
+                  <Badge
+                    variant="outline"
+                    size="sm"
+                    className={clsx('cursor-pointer transition-colors shrink-0 whitespace-nowrap', honestyColors[honesty])}
+                  >
+                    <span className="flex items-center gap-1 whitespace-nowrap">
+                      <span className={clsx('w-1.5 h-1.5 rounded-full', honesty === 'high' && 'bg-success', honesty === 'medium' && 'bg-warning', honesty === 'low' && 'bg-critical')} />
+                      Honesty: {honesty}
+                      <ChevronDown className="h-3 w-3" aria-hidden="true" />
+                    </span>
+                  </Badge>
+                </button>
+              </HoverCardTrigger>
+              <HoverCardContent align="end" sideOffset={4} className="w-72">
+                <div className="space-y-2 p-1">
+                  <p className="text-body-xs font-medium text-text-muted">Candor &amp; estimation basis:</p>
+                  {honestyDetail && honestyDetail.length > 0 ? (
+                    <ul className="space-y-1 text-body-xs text-text">
+                      {honestyDetail.map((d, i) => (
+                        <li key={i} className="flex gap-1.5">
+                          <span aria-hidden="true">•</span>
+                          <span>{d}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-body-xs text-text-muted">Standard candor floor verified.</p>
+                  )}
+                  {onHonestyToggle && (
+                    <Button variant="ghost" size="sm" className="w-full justify-start" onClick={onHonestyToggle}>
+                      View Honesty Ledger
+                    </Button>
+                  )}
+                </div>
+              </HoverCardContent>
+            </HoverCard>
           )}
         </div>
-        {onHonestyToggle && (
-          <HoverCard>
-            <HoverCardTrigger asChild>
-              <Badge
-                variant="outline"
-                size="sm"
-                className={clsx('cursor-pointer transition-colors', honestyColors[honesty])}
-              >
-                <span className="flex items-center gap-1">
-                  <span className={clsx('w-1.5 h-1.5 rounded-full', honesty === 'high' && 'bg-success', honesty === 'medium' && 'bg-warning', honesty === 'low' && 'bg-critical')} />
-                  Honesty: {honesty}
-                  <ChevronDown className="h-3 w-3" aria-hidden="true" />
-                </span>
-              </Badge>
-            </HoverCardTrigger>
-            <HoverCardContent align="end" sideOffset={4} className="w-64">
-              {honestyDetail && (
-                <div className="space-y-2 p-1">
-                  <p className="text-body-xs font-medium text-text-muted">Why this rating:</p>
-                  <ul className="space-y-1 text-body-xs text-text">
-                    {honestyDetail.map((d, i) => (
-                      <li key={i} className="flex gap-1.5">
-                        <span aria-hidden="true">•</span>
-                        {d}
-                      </li>
-                    ))}
-                  </ul>
-                  <Button variant="ghost" size="sm" className="w-full justify-start" onClick={onHonestyToggle}>
-                    View Honesty Ledger
-                  </Button>
-                </div>
-              )}
-            </HoverCardContent>
-          </HoverCard>
+        <div className="flex items-baseline gap-1">
+          <span className="text-display-sm font-mono tabular-nums text-text">{value}</span>
+          {unit && <span className="text-body-sm text-text-muted">{unit}</span>}
+        </div>
+        {ci && (
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+            <Badge variant="outline" size="xs" className="whitespace-nowrap">
+              CI {Math.round((ci.level ?? 0.95) * 100)}%
+            </Badge>
+            <span className="text-body-xs text-text-muted font-mono">
+              [{ci.lower.toFixed(2)}, {ci.upper.toFixed(2)}]
+            </span>
+          </div>
+        )}
+        {delta && (
+          <div className={clsx('mt-1.5 flex items-center gap-1 text-body-xs font-medium', delta.trend === 'up' ? 'text-success' : delta.trend === 'down' ? 'text-critical' : 'text-text-muted')}>
+            <span aria-hidden="true">{delta.trend === 'up' ? '↑' : delta.trend === 'down' ? '↓' : '→'}</span>
+            <span>{Math.abs(delta.value).toFixed(1)}% vs {delta.label}</span>
+          </div>
+        )}
+        {honestyDetail && honestyDetail.length > 0 && (
+          <p className="mt-2 text-body-xs text-text-muted leading-snug">
+            {honestyDetail[0]}
+          </p>
         )}
       </div>
       {provenance && provenance.length > 0 && (

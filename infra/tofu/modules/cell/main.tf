@@ -83,8 +83,8 @@ resource "google_container_node_pool" "data" {
   cluster       = google_container_cluster.cell.name
   location      = var.region
   node_count    = var.gke_data_node_min_count
-  # Pin to a single zone to fit within project CPU quota (regional = 3 zones * node_count)
-  node_locations = ["us-central1-a"]
+  # Align node_locations with cluster zone us-central1-b (line 38) to fit within CPU quota
+  node_locations = ["us-central1-b"]
 
   node_config {
     machine_type = var.gke_data_node_machine_type

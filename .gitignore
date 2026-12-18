@@ -31,6 +31,19 @@ htmlcov/
 .terraform/
 .terraform.lock.hcl
 *.tfplan
+tfplan
+
+# Secrets/Certs (critical!)
+*.srl
+
+# Python egg-info / backups
+*.egg-info/
+*.bak
+
+# Playwright artifacts
+e2e/test-results/
+e2e/playwright-report/
+e2e/test-results.json
 
 # Atlas
 *.atlas.hcl
@@ -87,3 +100,6 @@ infra/tofu/envs/**/windows-amd64/
 # Playwright browsers (downloaded by playwright install)
 e2e/Engenoxpw-browsers/
 e2e/*/pw-browsers/
+
+# Local Temporal dev SQLite persistence
+temporal-dev.db*

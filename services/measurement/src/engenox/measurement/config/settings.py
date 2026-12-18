@@ -1,15 +1,20 @@
 """Configuration for the Measurement service (M4-thin)."""
 
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_REPO_ROOT = Path(__file__).resolve().parents[6]
 
 
 class Settings(BaseSettings):
     """Service settings loaded from environment variables."""
 
     model_config = SettingsConfigDict(
-        env_file=".env", env_file_encoding="utf-8", extra="ignore"
+        env_file=(".env", ".env.local", str(_REPO_ROOT / ".env.local")),
+        env_file_encoding="utf-8",
+        extra="ignore",
     )
 
     # Service
@@ -48,6 +53,10 @@ class Settings(BaseSettings):
     # Temporal (for activity heartbeats)
     temporal_address: str = "localhost:7233"
     temporal_namespace: str = "default"
+
+    # Action service integration for automated regret-rollback saga
+    action_url: str = "http://localhost:9091"
+    auto_regret_rollback: bool = True
 
 
 @lru_cache

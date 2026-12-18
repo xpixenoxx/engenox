@@ -3,7 +3,7 @@
 # Run these EXACT commands in two separate terminals
 # PROJECT: engenox-stage | REGION: us-central1 | CLUSTER: engenox-primary-dev-gke
 
-# ============================================================================
+# ![alt text](image.png)============================================================================
 # TERMINAL 1 (T1) - INFRASTRUCTURE: R2 + Observability Stack + ClickHouse
 # ============================================================================
 

@@ -5,8 +5,8 @@ import * as React from 'react';
 import { clsx } from 'clsx';
 import { Separator } from '../primitives';
 
-export type PanelDensity = 'compact' | 'comfortable' | 'spacious';
-export type PanelVariant = 'default' | 'elevated' | 'outlined' | 'provenance';
+type PanelDensity = 'compact' | 'comfortable' | 'spacious';
+type PanelVariant = 'default' | 'elevated' | 'outlined' | 'provenance';
 
 const densityClasses: Record<PanelDensity, string> = {
   compact: 'p-3 space-y-2',
@@ -21,7 +21,7 @@ const variantClasses: Record<PanelVariant, string> = {
   provenance: 'bg-provenance-bg border-l-3 border-provenance-border pl-3',
 };
 
-interface PanelProps extends React.HTMLAttributes<HTMLDivElement> {
+interface PanelProps extends Omit<React.HTMLAttributes<HTMLDivElement>, 'title'> {
   density?: PanelDensity;
   variant?: PanelVariant;
   title?: React.ReactNode;
@@ -55,7 +55,7 @@ const Panel = React.forwardRef<HTMLDivElement, PanelProps>(
 );
 Panel.displayName = 'Panel';
 
-interface PanelSectionProps extends React.HTMLAttributes<HTMLDivElement> {
+interface PanelSectionProps extends Omit<React.HTMLAttributes<HTMLDivElement>, 'title'> {
   title?: React.ReactNode;
   description?: React.ReactNode;
 }
@@ -77,7 +77,7 @@ const PanelSection = React.forwardRef<HTMLDivElement, PanelSectionProps>(
 );
 PanelSection.displayName = 'PanelSection';
 
-export const PanelDivider = ({ className }: React.HTMLAttributes<HTMLHRElement>) => (
+const PanelDivider = ({ className }: React.HTMLAttributes<HTMLHRElement>) => (
   <Separator className={clsx('my-3', className)} />
 );
 PanelDivider.displayName = 'PanelDivider';

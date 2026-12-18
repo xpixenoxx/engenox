@@ -210,6 +210,22 @@ def estimate_scm(
         if w > 1e-6
     }
 
+    synthetic_full = np.concatenate([synthetic_pre, synthetic_post])
+    trajectory_series: list[dict[str, Any]] = []
+    for idx, (ts, actual_val, cf_val) in enumerate(
+        zip(treated_series.index, treated_series.values.astype(float), synthetic_full, strict=True)
+    ):
+        ts_str = ts.isoformat().replace("+00:00", "Z") if hasattr(ts, "isoformat") else str(ts)
+        trajectory_series.append(
+            {
+                "timestamp": ts_str,
+                "actual": round(float(actual_val), 4),
+                "counterfactual": round(float(cf_val), 4),
+                "gap": round(float(actual_val - cf_val), 4),
+                "is_post": bool(idx >= treatment_start),
+            }
+        )
+
     return SCMResult(
         status=SCMStatus.OK,
         ate=ate,
@@ -226,6 +242,7 @@ def estimate_scm(
             "n_active_weights": len(weight_dict),
             "optimizer_success": True,
             "optimizer_nit": result.nit,
+            "trajectory_series": trajectory_series,
         },
     )
 

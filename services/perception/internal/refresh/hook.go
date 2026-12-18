@@ -67,8 +67,8 @@ type CUSUMState struct {
 	Drift     float64 `json:"drift"`
 }
 
-// DetectForeignChange calls the measurement service.
-func (c *MeasurementClient) DetectForeignChange(ctx context.Context, series []float64) (*ForeignChangeResponse, error) {
+// DetectForeignChange calls the measurement service with trusted tenant and idempotency headers.
+func (c *MeasurementClient) DetectForeignChange(ctx context.Context, tenantID string, surface string, series []float64) (*ForeignChangeResponse, error) {
 	// Convert series to measurement service format
 	points := make([]DataPoint, len(series))
 	baseTime := time.Now().Add(-time.Duration(len(series)) * 24 * time.Hour)
@@ -87,6 +87,8 @@ func (c *MeasurementClient) DetectForeignChange(ctx context.Context, series []fl
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", tenantID)
+	req.Header.Set("Idempotency-Key", fmt.Sprintf("refresh-%s-%s-%d", tenantID, surface, time.Now().UnixNano()))
 
 	resp, err := c.client.Do(req)
 	if err != nil {
@@ -204,7 +206,7 @@ func (h *RefreshHook) checkAllTenants(ctx context.Context) {
 				continue
 			}
 
-			result, err := h.client.DetectForeignChange(ctx, series)
+			result, err := h.client.DetectForeignChange(ctx, tenant, surface.String(), series)
 			if err != nil {
 				log.Printf("refresh hook: foreign change check failed for %s/%s: %v", tenant, surface, err)
 				continue

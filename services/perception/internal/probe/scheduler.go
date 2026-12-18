@@ -15,9 +15,14 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"math"
 	"net/http"
+	"net/url"
+	"strings"
 	"sync"
 	"time"
+
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"connectrpc.com/connect"
 	entityv1 "github.com/engenox/contracts/generated/go/engenox/entity/v1"
@@ -92,10 +97,12 @@ func NewProbeScheduler(cfg SchedulerConfig, workers []SurfaceWorker, kgStore kg.
 
 // ProbeRequest is the input to a single probe execution.
 type ProbeRequest struct {
-	TenantID      string
-	Surface       entityv1.Surface
-	QueryTemplate string
-	SampleIdx     int
+	TenantID       string
+	Surface        entityv1.Surface
+	QueryTemplate  string
+	BrandName      string
+	BrandWebsite   string
+	SampleIdx      int
 	IdempotencyKey string
 }
 
@@ -169,6 +176,285 @@ func (s *ProbeScheduler) RunProbeCycle(ctx context.Context, tenantID string, sur
 	return total, success, errs
 }
 
+// GetWorker returns the registered SurfaceWorker for a given surface.
+func (s *ProbeScheduler) GetWorker(surface entityv1.Surface) (SurfaceWorker, bool) {
+	w, ok := s.workers[surface]
+	return w, ok
+}
+
+// KGStore returns the underlying bi-temporal KG AssertionStore.
+func (s *ProbeScheduler) KGStore() kg.AssertionStore {
+	return s.kgStore
+}
+
+// ExtractOutcome captures verbatim Gateway Seam 1 (Extract) metadata, grounded assertions,
+// mentions, and all bi-temporal KG node IDs written for a probe.
+type ExtractOutcome struct {
+	Assertions    []*eventv1.Assertion
+	Mentions      []*entityv1.MentionRef
+	Status        string // "OK" | "FALLBACK" | "REJECTED" | "UNAVAILABLE"
+	ModelID       string
+	PromptVersion string
+	Grounded      bool
+	CostTokens    uint32
+	TraceID       string
+	KGNodes       []string
+}
+
+func formatSeamStatus(st servicev1.SeamStatus) string {
+	switch st {
+	case servicev1.SeamStatus_SEAM_STATUS_OK:
+		return "OK"
+	case servicev1.SeamStatus_SEAM_STATUS_FALLBACK:
+		return "FALLBACK"
+	case servicev1.SeamStatus_SEAM_STATUS_REJECTED:
+		return "REJECTED"
+	default:
+		return "FALLBACK"
+	}
+}
+
+func weekTimeInterval(now time.Time) *entityv1.TimeInterval {
+	utc := now.UTC()
+	daysSinceSunday := int(utc.Weekday())
+	startDay := time.Date(utc.Year(), utc.Month(), utc.Day()-daysSinceSunday, 0, 0, 0, 0, time.UTC)
+	endDay := startDay.Add(7 * 24 * time.Hour)
+	return &entityv1.TimeInterval{
+		Start: timestamppb.New(startDay),
+		End:   timestamppb.New(endDay),
+	}
+}
+
+func hostSlugsFromWebsite(rawWebsite string) []string {
+	cleaned := strings.TrimSpace(rawWebsite)
+	if cleaned == "" {
+		return nil
+	}
+	if !strings.Contains(cleaned, "://") {
+		cleaned = "https://" + cleaned
+	}
+	parsed, err := url.Parse(cleaned)
+	if err != nil || parsed.Host == "" {
+		return nil
+	}
+	host := strings.ToLower(parsed.Hostname())
+	host = strings.TrimPrefix(host, "www.")
+	var out []string
+	if s := slugifyBrand(host); s != "" {
+		out = append(out, s)
+	}
+	parts := strings.Split(host, ".")
+	if len(parts) > 0 {
+		if s := slugifyBrand(parts[0]); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// ExtractAndPersist sends an AnswerEvent through the Gateway Extract seam, appends
+// resulting assertions into the Knowledge Graph store, and returns both assertions and resolved mentions.
+// Non-fatal if Gateway is offline or in FALLBACK mode.
+func (s *ProbeScheduler) ExtractAndPersist(
+	ctx context.Context,
+	tenantID string,
+	answer *entityv1.AnswerEvent,
+	idemKey string,
+) ([]*eventv1.Assertion, []*entityv1.MentionRef) {
+	outcome := s.ExtractAndPersistDetailed(
+		ctx,
+		tenantID,
+		answer,
+		idemKey,
+		nil,
+		entityv1.IdentificationStrategy_IDENTIFICATION_STRATEGY_OBSERVATIONAL,
+		1,
+		0,
+	)
+	return outcome.Assertions, outcome.Mentions
+}
+
+// ExtractAndPersistDetailed calls Gateway Seam 1 (Extract) with rich brand/competitor
+// knownEntityIds, writes extracted bi-temporal AssertedNodes + an aggregated SurfaceAssertion
+// to libs/kg, and returns verbatim SeamMeta telemetry.
+func (s *ProbeScheduler) ExtractAndPersistDetailed(
+	ctx context.Context,
+	tenantID string,
+	answer *entityv1.AnswerEvent,
+	idemKey string,
+	extraKnownEntities []string,
+	strategy entityv1.IdentificationStrategy,
+	sampleCount int,
+	mentionProb float64,
+) ExtractOutcome {
+	if answer == nil {
+		return ExtractOutcome{Status: "UNAVAILABLE"}
+	}
+
+	known := buildKnownEntityIDs(tenantID, answer, extraKnownEntities)
+	respMsg, err := s.extractViaGatewayRaw(ctx, tenantID, answer, idemKey, known)
+
+	outcome := ExtractOutcome{
+		Status: "UNAVAILABLE",
+	}
+
+	if err != nil {
+		log.Printf("gateway extract failed: tenant=%s surface=%s err=%v", tenantID, answer.Surface, err)
+	} else if respMsg != nil {
+		outcome.Assertions = respMsg.Assertions
+		outcome.Mentions = respMsg.Mentions
+		if meta := respMsg.Meta; meta != nil {
+			outcome.Status = formatSeamStatus(meta.Status)
+			outcome.ModelID = meta.ModelId
+			outcome.PromptVersion = meta.PromptVersion
+			outcome.Grounded = meta.Grounded
+			outcome.CostTokens = meta.CostTokens
+			outcome.TraceID = meta.TraceId
+		}
+	}
+
+	extractedBy := "symbolic.fallback"
+	if outcome.Status == "OK" && outcome.ModelID != "" {
+		if outcome.PromptVersion != "" {
+			extractedBy = fmt.Sprintf("%s@%s", outcome.ModelID, outcome.PromptVersion)
+		} else {
+			extractedBy = outcome.ModelID
+		}
+	}
+	reverifiedBy := ""
+	if outcome.Grounded {
+		reverifiedBy = "verifier.reGroundExtract"
+	}
+
+	now := time.Now().UTC()
+	weekVT := weekTimeInterval(now)
+	txInterval := &entityv1.TimeInterval{Start: timestamppb.New(now)}
+
+	for _, a := range outcome.Assertions {
+		node := s.assertionToNode(tenantID, a, answer.Id, idemKey, weekVT, txInterval, extractedBy, reverifiedBy)
+		if err := s.kgStore.Append(ctx, node); err != nil {
+			log.Printf("kg append failed: %v", err)
+			continue
+		}
+		outcome.KGNodes = append(outcome.KGNodes, node.Id)
+	}
+
+	// Always record a bi-temporal SurfaceAssertion snapshot (even when OMITTED / 0 assertions).
+	if sampleCount <= 0 {
+		sampleCount = 1
+	}
+	primaryEntity := slugifyBrand(tenantID)
+	if len(extraKnownEntities) > 0 {
+		if sSlug := slugifyBrand(extraKnownEntities[0]); sSlug != "" {
+			primaryEntity = sSlug
+		}
+	}
+	if len(outcome.Assertions) > 0 && strings.TrimSpace(outcome.Assertions[0].SubjectId) != "" {
+		primaryEntity = outcome.Assertions[0].SubjectId
+	}
+	queryID := strings.TrimSpace(answer.QueryId)
+	if queryID == "" {
+		queryID = slugifyBrand(answer.QueryText)
+	}
+	if primaryEntity != "" {
+		sd := 0.0
+		if mentionProb > 0 && mentionProb < 1 {
+			sd = roundProb(math.Sqrt((mentionProb * (1.0 - mentionProb)) / float64(sampleCount)))
+		}
+		sa := &entityv1.SurfaceAssertion{
+			EntityId:    primaryEntity,
+			TenantId:    tenantID,
+			Surface:     answer.Surface,
+			QueryId:     queryID,
+			SampleCount: uint32(sampleCount),
+			MentionProb: &entityv1.Distribution{
+				SampleCount:       uint32(sampleCount),
+				Mean:              mentionProb,
+				StandardDeviation: sd,
+			},
+			ValidTime: weekVT,
+		}
+		if err := s.kgStore.Append(ctx, sa); err != nil {
+			log.Printf("kg surface assertion append failed: %v", err)
+		} else {
+			outcome.KGNodes = append(outcome.KGNodes, fmt.Sprintf("sa:%s:%s", primaryEntity, SurfaceShortName(answer.Surface)))
+		}
+	}
+
+	_ = strategy // Tracked alongside observation & conflict provenance
+	return outcome
+}
+
+// RecordConflictNode appends a bi-temporal KNOWLEDGE_CONFLICT node into the KG AssertionStore.
+func (s *ProbeScheduler) RecordConflictNode(ctx context.Context, tenantID, sourceObsID string, conflict *ReconciledConflict) string {
+	if s == nil || s.kgStore == nil || conflict == nil {
+		return ""
+	}
+	now := time.Now().UTC()
+	nowTS := timestamppb.New(now)
+	node := &entityv1.AssertedNode{
+		Id:         conflict.ConflictID,
+		TenantId:   tenantID,
+		EntityType: entityv1.EntityType_ENTITY_TYPE_KNOWLEDGE_CONFLICT,
+		ValidTime:  weekTimeInterval(now),
+		TxTime:     &entityv1.TimeInterval{Start: nowTS},
+		Provenance: &entityv1.ProvenanceRef{
+			SourceType:  entityv1.ProvenanceSourceType_PROVENANCE_SOURCE_TYPE_PROBE_SAMPLE,
+			SourceId:    nonEmptyStr(sourceObsID, conflict.ConflictID),
+			ExtractedBy: "perception.reconciler",
+			SignedAt:    nowTS,
+		},
+	}
+	if err := s.kgStore.Append(ctx, node); err != nil {
+		log.Printf("kg conflict append failed: %v", err)
+		return ""
+	}
+	return node.Id
+}
+
+// ProbeSingle executes a single surface probe through the registered SurfaceWorker,
+// calls gateway.Extract, persists any extracted assertions into the KG, and returns results.
+func (s *ProbeScheduler) ProbeSingle(
+	ctx context.Context,
+	tenantID string,
+	surface entityv1.Surface,
+	queryTemplate string,
+	idemKey string,
+) (*entityv1.AnswerEvent, []*eventv1.Assertion, error) {
+	worker, ok := s.workers[surface]
+	if !ok {
+		worker, ok = s.workers[entityv1.Surface_SURFACE_CHATGPT]
+		if !ok {
+			return nil, nil, fmt.Errorf("no worker registered for surface %s", surface.String())
+		}
+	}
+
+	req := ProbeRequest{
+		TenantID:       tenantID,
+		Surface:        worker.Surface(),
+		QueryTemplate:  queryTemplate,
+		SampleIdx:      1,
+		IdempotencyKey: idemKey,
+	}
+
+	answer, err := worker.Probe(ctx, req)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	outcome := s.ExtractAndPersistDetailed(
+		ctx,
+		tenantID,
+		answer,
+		idemKey,
+		nil,
+		entityv1.IdentificationStrategy_IDENTIFICATION_STRATEGY_OBSERVATIONAL,
+		1,
+		0,
+	)
+	return answer, outcome.Assertions, nil
+}
+
 func (s *ProbeScheduler) runSingleProbe(ctx context.Context, worker SurfaceWorker, req ProbeRequest) (*entityv1.AnswerEvent, error) {
 	// 1. Call surface worker to get raw answer
 	answer, err := worker.Probe(ctx, req)
@@ -178,31 +464,88 @@ func (s *ProbeScheduler) runSingleProbe(ctx context.Context, worker SurfaceWorke
 		return nil, err
 	}
 
-	// 2. Call gateway.Extract seam to get typed assertions
-	assertions, err := s.extractViaGateway(ctx, req.TenantID, answer, req.IdempotencyKey)
-	if err != nil {
-		log.Printf("gateway extract failed: tenant=%s surface=%s err=%v", req.TenantID, req.Surface, err)
-		// Non-fatal: continue with empty assertions
-		assertions = []*eventv1.Assertion{}
-	}
-
-	// 3. Write assertions to KG via Assert
-	for _, a := range assertions {
-		node := s.assertionToNode(req.TenantID, a, req.IdempotencyKey)
-		if err := s.kgStore.Append(ctx, node); err != nil {
-			log.Printf("kg append failed: %v", err)
-			// Non-fatal: continue
-		}
-	}
+	// 2. Call gateway.Extract seam to get typed assertions and persist bi-temporally to KG
+	outcome := s.ExtractAndPersistDetailed(
+		ctx,
+		req.TenantID,
+		answer,
+		req.IdempotencyKey,
+		[]string{req.BrandName, req.BrandWebsite},
+		entityv1.IdentificationStrategy_IDENTIFICATION_STRATEGY_OBSERVATIONAL,
+		1,
+		0,
+	)
+	_ = outcome
 
 	return answer, nil
 }
 
-func (s *ProbeScheduler) extractViaGateway(ctx context.Context, tenantID string, answer *entityv1.AnswerEvent, idemKey string) ([]*eventv1.Assertion, error) {
+func buildKnownEntityIDs(tenantID string, answer *entityv1.AnswerEvent, extra []string) []string {
+	knownMap := make(map[string]bool)
+	var knownEntityIDs []string
+	addSlug := func(raw string) {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			return
+		}
+		if strings.Contains(trimmed, "://") || strings.Contains(trimmed, ".") {
+			for _, hs := range hostSlugsFromWebsite(trimmed) {
+				if hs != "" && !knownMap[hs] {
+					knownMap[hs] = true
+					knownEntityIDs = append(knownEntityIDs, hs)
+				}
+			}
+			return
+		}
+		if slug := slugifyBrand(trimmed); slug != "" && !knownMap[slug] {
+			knownMap[slug] = true
+			knownEntityIDs = append(knownEntityIDs, slug)
+		}
+		if !knownMap[trimmed] {
+			knownMap[trimmed] = true
+			knownEntityIDs = append(knownEntityIDs, trimmed)
+		}
+	}
+
+	for _, item := range extra {
+		addSlug(item)
+	}
+	if cleanTenant := slugifyBrand(tenantID); cleanTenant != "" && !knownMap[cleanTenant] {
+		knownMap[cleanTenant] = true
+		knownEntityIDs = append(knownEntityIDs, cleanTenant)
+	}
+	if answer != nil {
+		for _, m := range answer.Mentions {
+			if id := strings.TrimSpace(m.EntityId); id != "" && !knownMap[id] {
+				knownMap[id] = true
+				knownEntityIDs = append(knownEntityIDs, id)
+			}
+		}
+	}
+	return knownEntityIDs
+}
+
+func (s *ProbeScheduler) extractViaGateway(ctx context.Context, tenantID string, answer *entityv1.AnswerEvent, idemKey string) ([]*eventv1.Assertion, []*entityv1.MentionRef, error) {
+	knownEntityIDs := buildKnownEntityIDs(tenantID, answer, nil)
+	msg, err := s.extractViaGatewayRaw(ctx, tenantID, answer, idemKey, knownEntityIDs)
+	if err != nil {
+		return nil, nil, err
+	}
+	return msg.Assertions, msg.Mentions, nil
+}
+
+func (s *ProbeScheduler) extractViaGatewayRaw(
+	ctx context.Context,
+	tenantID string,
+	answer *entityv1.AnswerEvent,
+	idemKey string,
+	knownEntityIDs []string,
+) (*servicev1.ExtractResponse, error) {
 	req := connect.NewRequest(&servicev1.ExtractRequest{
-		TenantId:      tenantID,
-		Answer:        answer,
+		TenantId:       tenantID,
+		Answer:         answer,
 		IdempotencyKey: idemKey,
+		KnownEntityIds: knownEntityIDs,
 	})
 	req.Header().Set("x-tenant-id", tenantID)
 
@@ -210,21 +553,60 @@ func (s *ProbeScheduler) extractViaGateway(ctx context.Context, tenantID string,
 	if err != nil {
 		return nil, err
 	}
-	return resp.Msg.Assertions, nil
+	return resp.Msg, nil
 }
 
-func (s *ProbeScheduler) assertionToNode(tenantID string, a *eventv1.Assertion, probeID string) *entityv1.AssertedNode {
+func (s *ProbeScheduler) assertionToNode(
+	tenantID string,
+	a *eventv1.Assertion,
+	sourceID string,
+	probeID string,
+	defaultVT *entityv1.TimeInterval,
+	defaultTT *entityv1.TimeInterval,
+	extractedBy string,
+	reverifiedBy string,
+) *entityv1.AssertedNode {
 	entityID := a.SubjectId
 	if a.GetObjectId() != "" {
 		entityID = a.GetObjectId()
 	}
+	now := timestamppb.Now()
+	vt := a.GetValidTime()
+	if vt == nil || vt.GetStart() == nil {
+		if defaultVT != nil {
+			vt = defaultVT
+		} else {
+			vt = &entityv1.TimeInterval{Start: now}
+		}
+	}
+	tt := a.GetTxTime()
+	if tt == nil || tt.GetStart() == nil {
+		if defaultTT != nil {
+			tt = defaultTT
+		} else {
+			tt = &entityv1.TimeInterval{Start: now}
+		}
+	}
+	if strings.TrimSpace(sourceID) == "" {
+		sourceID = probeID
+	}
+	if strings.TrimSpace(extractedBy) == "" {
+		extractedBy = "gateway.extract"
+	}
 
 	return &entityv1.AssertedNode{
-		Id:        fmt.Sprintf("%s-%s-%s", tenantID, entityID, probeID),
-		TenantId:  tenantID,
-		EntityType: entityv1.EntityType_ENTITY_TYPE_UNSPECIFIED,
-		ValidTime: a.GetValidTime(),
-		TxTime:    a.GetTxTime(),
+		Id:         fmt.Sprintf("%s-%s-%s", tenantID, entityID, probeID),
+		TenantId:   tenantID,
+		EntityType: entityv1.EntityType_ENTITY_TYPE_SURFACE_ASSERTION,
+		ValidTime:  vt,
+		TxTime:     tt,
+		Provenance: &entityv1.ProvenanceRef{
+			SourceType:   entityv1.ProvenanceSourceType_PROVENANCE_SOURCE_TYPE_PROBE_SAMPLE,
+			SourceId:     sourceID,
+			ExtractedBy:  extractedBy,
+			ReverifiedBy: reverifiedBy,
+			SignedAt:     now,
+		},
 	}
 }
 

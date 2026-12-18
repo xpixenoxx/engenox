@@ -6,7 +6,7 @@ import Link from 'next/link';
 
 export const metadata: Metadata = {
   title: 'Terms of Service — Engenox',
-  description: 'Terms of Service for Engenox AI Visibility Operating System',
+  description: 'Terms of Service for Engenox Atlas AI Brand Presence Platform',
 };
 
 export default function TermsPage() {
@@ -49,15 +49,15 @@ export default function TermsPage() {
           <section className="mb-12">
             <h2 className="text-heading-lg font-semibold text-text mb-4">2. Description of Service</h2>
             <p className="text-body text-text-muted leading-relaxed mb-4">
-              Engenox is an AI Visibility Operating System that provides:
+              Engenox (Atlas) is an AI brand presence and verified-fix platform that provides:
             </p>
             <ul className="list-disc pl-6 text-body text-text-muted leading-relaxed space-y-2 mb-4">
               <li><strong>Perception:</strong> Multi-surface AI probing (ChatGPT, Perplexity, Gemini, Grok, Claude) against configured buyer queries</li>
               <li><strong>Diagnosis:</strong> Assertion extraction, conflict detection, entity truth verification against consented human panel</li>
-              <li><strong>Proposal:</strong> Intervention generation (schema.org, content corrections, technical SEO, competitive pages) with dry-run preview</li>
+              <li><strong>Proposal:</strong> Intervention generation (schema.org JSON-LD, content corrections, /llms.txt patches) with dry-run preview</li>
               <li><strong>Measurement:</strong> Causal uplift estimation via signed CIO corpus with conformal confidence intervals</li>
-              <li><strong>Candor Reports:</strong> Metrics with 95% CIs, trajectory charts, honesty ledger, contrarian blocks, provenance audit</li>
-              <li><strong>Autonomy Dial:</strong> Four-tier intervention autonomy (Observe → Propose → Approve → Autonomous) with three-axis escalation gate</li>
+              <li><strong>Candor Reports:</strong> Mention rates with conformal CIs, trajectory charts, honesty ledger, contrarian blocks, provenance audit</li>
+              <li><strong>Autonomy Dial:</strong> Four-tier control (Off → Co-pilot → Auto-pilot with review [locked] → Full auto-pilot [locked]) with three-axis escalation gate</li>
             </ul>
             <p className="text-body text-text-muted leading-relaxed">
               The Service is provided via SaaS. No on-premise deployment in MVP. We reserve the right to modify features
@@ -78,42 +78,26 @@ export default function TermsPage() {
 
           <section className="mb-12">
             <h2 className="text-heading-lg font-semibold text-text mb-4">4. Subscription & Billing</h2>
-            <h3 className="text-body font-medium text-text mb-2">Plans (MVP)</h3>
+            <h3 className="text-body font-medium text-text mb-2">Plan (MVP)</h3>
             <table className="w-full text-sm text-text-muted border-collapse mb-4">
               <thead>
                 <tr className="border-b border-border">
                   <th className="text-left py-2 px-3 font-medium">Tier</th>
                   <th className="text-left py-2 px-3 font-medium">Price</th>
-                  <th className="text-left py-2 px-3 font-medium">Seats</th>
+                  <th className="text-left py-2 px-3 font-medium">Brands</th>
                   <th className="text-left py-2 px-3 font-medium">Surfaces</th>
                   <th className="text-left py-2 px-3 font-medium">Queries</th>
-                  <th className="text-left py-2 px-3 font-medium">Panel</th>
+                  <th className="text-left py-2 px-3 font-medium">Dial Cap</th>
                 </tr>
               </thead>
               <tbody>
                 <tr className="border-b border-border/50">
-                  <td className="py-2 px-3 font-medium text-text">Starter</td>
+                  <td className="py-2 px-3 font-medium text-text">Starter (+ optional Concierge)</td>
                   <td className="py-2 px-3">$129/mo</td>
                   <td className="py-2 px-3">1</td>
                   <td className="py-2 px-3">5</td>
                   <td className="py-2 px-3">50</td>
-                  <td className="py-2 px-3">Seeded (3)</td>
-                </tr>
-                <tr className="border-b border-border/50">
-                  <td className="py-2 px-3 font-medium text-text">Growth</td>
-                  <td className="py-2 px-3">$499/mo</td>
-                  <td className="py-2 px-3">5</td>
-                  <td className="py-2 px-3">15</td>
-                  <td className="py-2 px-3">200</td>
-                  <td className="py-2 px-3">Customer-recruited</td>
-                </tr>
-                <tr>
-                  <td className="py-2 px-3 font-medium text-text">Enterprise</td>
-                  <td className="py-2 px-3">Custom</td>
-                  <td className="py-2 px-3">Unlimited</td>
-                  <td className="py-2 px-3">Custom</td>
-                  <td className="py-2 px-3">Custom</td>
-                  <td className="py-2 px-3">Full management</td>
+                  <td className="py-2 px-3">Co-pilot (human merges PRs)</td>
                 </tr>
               </tbody>
             </table>

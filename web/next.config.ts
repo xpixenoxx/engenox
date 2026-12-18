@@ -4,7 +4,6 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   output: 'standalone',
   transpilePackages: ['@engenox/design-system', '@engenox/contracts'],
-  serverExternalPackages: ['@connectrpc/connect', '@connectrpc/connect-web', '@connectrpc/connect-next'],
   experimental: {
     serverActions: {
       bodySizeLimit: '2mb',

@@ -10,8 +10,87 @@ package connector
 
 import (
 	"context"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
 	"time"
 )
+
+// Config configures a connector instance (used across all 7 connector adapters).
+type Config struct {
+	APIKey        string
+	AccessToken   string
+	BaseURL       string
+	SiteURL       string
+	PropertyID    string
+	Provider      string
+	Repo          string
+	SpaceID       string
+	Environment   string
+	Dataset       string
+	WebhookSecret string
+	HTTPClient    *http.Client
+	RateLimit     RateLimitConfig
+	TimeoutSecs   int
+}
+
+func defaultHTTPClient(cfg Config) *http.Client {
+	if cfg.HTTPClient != nil {
+		return cfg.HTTPClient
+	}
+	timeout := 15 * time.Second
+	if cfg.TimeoutSecs > 0 {
+		timeout = time.Duration(cfg.TimeoutSecs) * time.Second
+	}
+	return &http.Client{Timeout: timeout}
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if trimmed := strings.TrimSpace(v); trimmed != "" {
+			return trimmed
+		}
+	}
+	return ""
+}
+
+func notConfiguredResponse(t ConnectorType, message string) Response {
+	return Response{
+		Connector: t,
+		Data: map[string]any{
+			"configured": false,
+			"status":     "not_configured",
+			"message":    message,
+		},
+		FetchedAt:  time.Now().UTC(),
+		ItemsCount: 0,
+	}
+}
+
+// IsDisallowedHost checks whether rawURL targets localhost, private RFC1918 networks,
+// or link-local metadata endpoints to prevent SSRF on user-supplied connector URLs.
+func IsDisallowedHost(rawURL string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		return true
+	}
+	if parsed.Scheme != "https" && parsed.Scheme != "http" {
+		return true
+	}
+	host := strings.ToLower(strings.TrimSpace(parsed.Hostname()))
+	if host == "" || host == "localhost" || host == "::1" || host == "0.0.0.0" ||
+		strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") ||
+		strings.HasSuffix(host, ".internal") {
+		return true
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() {
+			return true
+		}
+	}
+	return false
+}
 
 // ConnectorType identifies a connector.
 type ConnectorType string

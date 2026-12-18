@@ -31,24 +31,7 @@ export const test = base.extend<Fixtures>({
     await use(new ToastNotifications(page));
   },
   authenticatedPage: async ({ page }, use) => {
-    const loginPage = new LoginPage(page);
-    await loginPage.goto();
-    // Use test credentials from environment or localStorage mock
-    await page.evaluate(() => {
-      localStorage.setItem('workos:auth', JSON.stringify({
-        user: {
-          id: 'test-user-1',
-          email: 'test@engenox.dev',
-          name: 'Test User',
-          role: 'admin',
-          tenant_id: 'tenant-1',
-        },
-        accessToken: 'mock-access-token',
-        refreshToken: 'mock-refresh-token',
-        expiresAt: Date.now() + 3600000,
-      }));
-    });
-    await page.reload();
+    await page.goto('/api/auth/login?redirect=/dashboard');
     await page.waitForURL('/dashboard*');
     await use(page);
   },

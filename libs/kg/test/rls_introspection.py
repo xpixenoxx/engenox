@@ -1,16 +1,15 @@
 # rls_introspection.py — the RLS-introspection gate (23 §3 + CLAUDE.md §7).
 #
-# This gate queries `pg_policies` for EVERY scoping-required table in the M1-thin
-# schema and FAILS if any table lacks a `tenant_id` policy. The gate is EXHAUSTIVE:
-# it lists the scoping-required tables from the Atlas-defined schema (0001_initial_schema.sql);
-# a new table added without a policy FAILS the gate, even if the author forgot.
+# This gate queries BOTH `pg_class` (to verify relrowsecurity AND relforcerowsecurity
+# are enabled) AND `pg_policies` (to verify USING + WITH CHECK tenant_id policies)
+# for EVERY scoping-required table in the Atlas-defined schema, including
+# `public.tenants` and `measurement.cio_corpus`.
 #
-# The tenant_id MUST come from `current_setting('app.tenant_id')` (the JWT-bound session
-# variable, 15 §3) — a client-supplied tenant_id is a watchdog cat-4 hit + security
-# reviewer's headline. The policy reads the SESSION VAR, not a request field.
+# The tenant_id MUST come from `current_setting('app.tenant_id', ...)` (the JWT-bound
+# session variable, 15 §3) — a client-supplied tenant_id is a watchdog cat-4 hit.
 #
 # Cites: 23 §3 (RLS-introspection gate) · 15 §3 (tenant_id from JWT) · 13 §2 (schema)
-#        · 0001_initial_schema.sql (the scoping tables) · CLAUDE.md §7/§12 (candor floor).
+#        · 0002_rls_and_cio_corpus.sql · CLAUDE.md §7/§12 (candor floor).
 
 import os
 import sys
@@ -23,22 +22,28 @@ if not DATABASE_URL:
     print("SKIP: DATABASE_URL not set — RLS-introspection gate requires live Postgres")
     sys.exit(0)
 
-# The scoping-required tables in the M1-thin schema (from 0001_initial_schema.sql).
-# A table in this list MUST have a tenant_id RLS policy.
-# The RLS-introspection gate is EXHAUSTIVE — this list IS the schema's source of truth.
-# (The canary-row test asserts `assertions` works; this gate asserts ALL tables have policies.)
-SCOPING_TABLES = [
-    "surfaces",
-    "assertions",
-    "conflicts",
-    "interventions",
-    "outcomes",
-    "dial_ledger",
+# Exhaustive (schema, table, scoping_column) specification for the schema.
+SCOPING_TABLES: list[tuple[str, str, str]] = [
+    ("public", "tenants", "id"),
+    ("public", "surfaces", "tenant_id"),
+    ("public", "assertions", "tenant_id"),
+    ("public", "conflicts", "tenant_id"),
+    ("public", "interventions", "tenant_id"),
+    ("public", "outcomes", "tenant_id"),
+    ("public", "dial_ledger", "tenant_id"),
+    ("measurement", "cio_corpus", "tenant_id"),
+    ("public", "kg_entities", "tenant_id"),
+    ("public", "probe_observations", "tenant_id"),
+    ("public", "reconciled_conflicts", "tenant_id"),
+    ("public", "consent_state", "tenant_id"),
+    ("public", "consent_audit_log", "tenant_id"),
+    ("public", "data_subject_requests", "tenant_id"),
+    ("public", "pixel_site_configs", "tenant_id"),
+    ("public", "pixel_events", "tenant_id"),
+    ("public", "action_proposals", "tenant_id"),
+    ("public", "measurement_outcomes", "tenant_id"),
+    ("public", "measurement_quarantine", "tenant_id"),
 ]
-
-# The expected policy pattern — every policy on these tables should be a tenant_isolation
-# policy that USEs current_setting('app.tenant_id') for the USING clause and WITH CHECK.
-EXPECTED_USING_PATTERN = "current_setting('app.tenant_id')::uuid"
 
 
 def run_gate() -> bool:
@@ -46,33 +51,66 @@ def run_gate() -> bool:
     conn = psycopg2.connect(DATABASE_URL, cursor_factory=RealDictCursor)
     try:
         with conn.cursor() as cur:
-            failed_tables = []
+            failed_tables: list[str] = []
 
-            for table in SCOPING_TABLES:
-                cur.execute("""
+            for schema, table, scoping_col in SCOPING_TABLES:
+                fq_name = f"{schema}.{table}"
+
+                # 1. Verify table exists and BOTH ENABLE + FORCE RLS are set on pg_class
+                cur.execute(
+                    """
+                    SELECT c.relrowsecurity, c.relforcerowsecurity
+                    FROM pg_class c
+                    JOIN pg_namespace n ON n.oid = c.relnamespace
+                    WHERE n.nspname = %s
+                      AND c.relname = %s
+                      AND c.relkind IN ('r', 'p')
+                    """,
+                    (schema, table),
+                )
+                rls_flags = cur.fetchone()
+                if not rls_flags:
+                    failed_tables.append(f"{fq_name}: table missing")
+                    continue
+                if not rls_flags.get("relrowsecurity"):
+                    failed_tables.append(f"{fq_name}: ENABLE ROW LEVEL SECURITY (relrowsecurity) is FALSE")
+                    continue
+                if not rls_flags.get("relforcerowsecurity"):
+                    failed_tables.append(f"{fq_name}: FORCE ROW LEVEL SECURITY (relforcerowsecurity) is FALSE")
+                    continue
+
+                # 2. Verify pg_policies contains a tenant_isolation policy covering USING + WITH CHECK
+                cur.execute(
+                    """
                     SELECT policyname, cmd, permissive, qual, with_check
                     FROM pg_policies
-                    WHERE tablename = %s
-                """, (table,))
+                    WHERE schemaname = %s
+                      AND tablename = %s
+                    """,
+                    (schema, table),
+                )
                 policies = cur.fetchall()
 
                 if not policies:
-                    failed_tables.append(f"{table}: NO policies found")
+                    failed_tables.append(f"{fq_name}: NO policies found in pg_policies")
                     continue
 
-                # Check that at least one policy has the expected tenant_id pattern in qual or with_check
                 has_tenant_policy = False
                 for p in policies:
-                    qual = p.get("qual", "") or ""
-                    with_check = p.get("with_check", "") or ""
-                    combined = f"{qual} {with_check}".lower()
-                    if "tenant_id" in combined and "current_setting" in combined:
+                    qual = (p.get("qual") or "").lower()
+                    with_check = (p.get("with_check") or "").lower()
+                    if (
+                        scoping_col in qual
+                        and "current_setting" in qual
+                        and scoping_col in with_check
+                        and "current_setting" in with_check
+                    ):
                         has_tenant_policy = True
                         break
 
                 if not has_tenant_policy:
                     failed_tables.append(
-                        f"{table}: policies exist but NO tenant_id + current_setting pattern found: {policies}"
+                        f"{fq_name}: policies exist but lack {scoping_col} + current_setting in BOTH USING and WITH CHECK: {policies}"
                     )
 
             if failed_tables:
@@ -81,7 +119,10 @@ def run_gate() -> bool:
                     print(f"  - {f}")
                 return False
 
-            print(f"RLS-INTROSPECTION GATE PASSED: all {len(SCOPING_TABLES)} scoping tables have tenant_id policies.")
+            print(
+                f"RLS-INTROSPECTION GATE PASSED: all {len(SCOPING_TABLES)} scoping tables "
+                "have ENABLE+FORCE RLS and tenant_id USING+WITH CHECK policies."
+            )
             return True
 
     finally:

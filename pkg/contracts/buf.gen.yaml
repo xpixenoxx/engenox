@@ -65,6 +65,13 @@ plugins:
     opt:
       - paths=source_relative
 
+  # ConnectRPC Go server/client stubs (servicev1connect/*) imported by perception + action.
+  # Pinned to v1.18.1 to match go.mod connectrpc.com/connect v1.20.0 (v2 emits connect/v2).
+  - remote: buf.build/connectrpc/go:v1.18.1
+    out: generated/go
+    opt:
+      - paths=source_relative
+
   # Python via the Buf-managed remote plugin (no local protoc-gen-python needed).
   # Emits <package>/.../<file>_pb2.py under generated/python/.
   - remote: buf.build/protocolbuffers/python

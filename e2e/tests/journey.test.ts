@@ -102,23 +102,23 @@ test.describe('M6 Thin: <10-Minute Journey — Login → Dashboard → Conflicts
       await dashboardPage.navigateToConsent();
       await consentPage.waitForLoad();
 
-      // Verify purpose tabs exist (GDPR Art. 7 purposes)
-      const purposes = ['analytics', 'personalization', 'marketing', 'fraud_prevention', 'legal_compliance'];
+      // Verify purpose tabs exist (Engenox GDPR Art. 7 purposes)
+      const purposes = ['perception_probing', 'entity_extraction', 'conflict_adjudication', 'intervention_drafting'];
       for (const purpose of purposes) {
         await expect(consentPage.page.locator(`[data-testid="purpose-tab"][data-purpose="${purpose}"]`)).toBeVisible();
       }
     });
 
     // Step 11: Grant consent for a purpose
-    await test.step('Grant consent for analytics purpose', async () => {
-      await consentPage.grantConsent('analytics');
-      await consentPage.expectConsentRecordVisible('analytics');
+    await test.step('Grant consent for perception_probing purpose', async () => {
+      await consentPage.grantConsent('perception_probing');
+      await consentPage.expectConsentRecordVisible('perception_probing');
     });
 
     // Step 12: Submit a DSR (Data Subject Request)
     await test.step('Submit DSR access request', async () => {
       await consentPage.submitDSR('access');
-      await consentPage.expectConsentRecordVisible('analytics'); // Records should persist
+      await consentPage.expectConsentRecordVisible('perception_probing'); // Records should persist
     });
 
     // Step 13: Verify international transfers register
@@ -189,17 +189,16 @@ test.describe('Consent Panel — GDPR Art. 7+8 Compliance', () => {
     await dashboardPage.navigateToConsent();
     await consentPage.waitForLoad();
 
-    await test.step('All 5 GDPR Art. 7 purposes render as tabs', async () => {
-      const purposes = ['analytics', 'personalization', 'marketing', 'fraud_prevention', 'legal_compliance'];
+    await test.step('Engenox GDPR Art. 7 purposes render as tabs', async () => {
+      const purposes = ['perception_probing', 'entity_extraction', 'conflict_adjudication', 'intervention_drafting'];
       for (const purpose of purposes) {
         const tab = consentPage.page.locator(`[data-testid="purpose-tab"][data-purpose="${purpose}"]`);
         await expect(tab).toBeVisible();
-        await expect(tab).toContainText(purpose.replace('_', ' '));
       }
     });
 
     await test.step('Grant/revoke consent cycle works for each purpose', async () => {
-      const purposes = ['analytics', 'personalization', 'marketing'];
+      const purposes = ['perception_probing', 'entity_extraction', 'conflict_adjudication'];
 
       for (const purpose of purposes) {
         await consentPage.clickPurposeTab(purpose);

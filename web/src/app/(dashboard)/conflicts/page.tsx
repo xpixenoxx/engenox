@@ -1,277 +1,309 @@
 'use client';
 // web/src/app/(dashboard)/conflicts/page.tsx
-// Conflicts — entity-level conflict detection, triage, and resolution queue
+// Conflicts — live brand-truth vs. AI-surface conflict detection, triage, and resolution queue.
 
 import { CandorStat, ConflictTrio, EmptyStates, Panel, PanelSection, ProvenanceStrip } from '@engenox/design-system/patterns';
-import { Badge, Button, Content, Input, Item, Select, Tabs, TabsContent, TabsList, TabsTrigger, Trigger, Viewport } from '@engenox/design-system/primitives';
-import * as SelectPrimitive from '@radix-ui/react-select';
+import { Badge, Button, Input } from '@engenox/design-system/primitives';
+import { ConflictType } from '@engenox/contracts/entity/v1/conflict';
+import { useQuery } from '@tanstack/react-query';
 import { clsx } from 'clsx';
-import { AlertCircle, AlertTriangle, ArrowUpDown, CheckCircle, ChevronDown, Eye, FileText, Filter, Search, XCircle } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CheckCircle, Eye, FileText, RefreshCw, Search, XCircle } from 'lucide-react';
+import { useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
 import * as React from 'react';
+import { type BrandCardProfile, DEFAULT_BRAND_CARD, fetchBrandCardFromKG, loadBrandCard } from '@/lib/brand-card-storage';
+import type {
+  CanonicalConflictType,
+  DiagnosedConflict,
+  ReconcileStats,
+  SurfaceSlug,
+} from '@/lib/conflict-reconciler';
 
+const CONFLICT_TYPE_OPTIONS: { value: CanonicalConflictType; label: string }[] = [
+  { value: ConflictType[ConflictType.STALE] as CanonicalConflictType, label: 'Stale' },
+  { value: ConflictType[ConflictType.WRONG] as CanonicalConflictType, label: 'Wrong' },
+  { value: ConflictType[ConflictType.MISSING] as CanonicalConflictType, label: 'Missing' },
+  { value: ConflictType[ConflictType.AMBIGUOUS] as CanonicalConflictType, label: 'Ambiguous' },
+  { value: ConflictType[ConflictType.COMPETITOR_DISTORTION] as CanonicalConflictType, label: 'Competitor Distortion' },
+];
 
-interface ConflictClaim {
-  value: string;
-  confidence?: number;
-  sources?: string[];
-  evidence?: string[];
-  status?: 'verified' | 'pending' | 'disputed' | 'fallback';
-  integrity?: 'intact' | 'tampered' | 'unknown';
-  metadata?: Record<string, string>;
+const CONFLICT_TYPE_HINTS: Record<CanonicalConflictType, string> = {
+  'STALE': 'Outdated model facts or cutoff mismatch',
+  'WRONG': 'Direct factual contradiction against Brand Card',
+  'MISSING': 'Brand omitted, uncited, or crawler blocked',
+  'AMBIGUOUS': 'Entity confused with another company or misspelled',
+  'COMPETITOR_DISTORTION': 'Competitors cited in place of canonical brand domain',
+};
+
+const TRIAGE_STORAGE_KEY = 'engenox:conflict-triage';
+
+type Conflict = DiagnosedConflict;
+
+const FALLBACK_CONFLICTS: Conflict[] = [
+  {
+    id: 'conf_1',
+    probeId: 'fixture-probe-1',
+    entityId: 'ent_engenox',
+    entityName: 'Engenox',
+    entityType: 'Organization',
+    entityAvatar: '🟢',
+    surface: 'chatgpt',
+    surfaceName: 'ChatGPT',
+    conflictType: 'WRONG',
+    severity: 'critical',
+    status: 'open',
+    aiClaim: {
+      value: '"Engenox was founded in 2023 by John Smith"',
+      confidence: 0.62,
+      sources: ['ChatGPT-4o training data'],
+      evidence: [],
+      status: 'disputed',
+      integrity: 'unknown',
+    },
+    evidence: {
+      value: 'No public record of "John Smith" as founder. Engenox incorporated 2024. Founder: Pixenox Solutions.',
+      confidence: 0.94,
+      sources: ['Delaware Corp Registry', 'Engenox.com/about'],
+      evidence: ['Certificate of Incorporation 2024', 'Engenox About page'],
+      status: 'verified',
+      integrity: 'intact',
+    },
+    proposal: {
+      value: 'Correct founding entity to "Pixenox Solutions (2024)". Flag ChatGPT assertion as hallucination.',
+      confidence: 0.89,
+      status: 'verified',
+      integrity: 'intact',
+    },
+    detectedAt: '2024-01-15T10:30:00Z',
+    updatedAt: '2024-01-15T10:30:00Z',
+    candorLevel: 'high',
+    candorDetail: ['Preview fixture — start Perception (:9090) and run a probe to inspect live conflicts'],
+    occurrenceCount: 1,
+  },
+  {
+    id: 'conf_2',
+    probeId: 'fixture-probe-2',
+    entityId: 'ent_founder',
+    entityName: 'Pixenox Solutions',
+    entityType: 'Organization',
+    entityAvatar: '✨',
+    surface: 'gemini',
+    surfaceName: 'Gemini',
+    conflictType: 'AMBIGUOUS',
+    severity: 'medium',
+    status: 'triaged',
+    aiClaim: {
+      value: '"Pixenox Solutions is a design agency based in London"',
+      confidence: 0.55,
+      sources: ['Gemini fallback preview'],
+      status: 'disputed',
+      integrity: 'unknown',
+    },
+    evidence: {
+      value: 'Update from Brand Card to verify real entity claims in live mode.',
+      confidence: 0.88,
+      sources: ['Brand Card'],
+      evidence: ['Brand Card baseline'],
+      status: 'verified',
+      integrity: 'intact',
+    },
+    proposal: {
+      value: 'Publish Organization JSON-LD and sameAs provenance links on canonical domain.',
+      confidence: 0.81,
+      status: 'verified',
+      integrity: 'intact',
+    },
+    detectedAt: '2024-01-13T09:15:00Z',
+    updatedAt: '2024-01-14T11:30:00Z',
+    candorLevel: 'medium',
+    occurrenceCount: 1,
+  },
+];
+
+function normalizeSurfaceParam(raw: string | null): 'all' | SurfaceSlug {
+  const cleaned = (raw ?? '').trim().toLowerCase().replace(/^surface_/, '');
+  if (
+    cleaned === 'chatgpt' ||
+    cleaned === 'perplexity' ||
+    cleaned === 'gemini' ||
+    cleaned === 'grok' ||
+    cleaned === 'claude'
+  ) {
+    return cleaned;
+  }
+  return 'all';
 }
 
-interface Conflict {
-  id: string;
-  entityId: string;
-  entityName: string;
-  entityType: string;
-  entityAvatar?: string;
-  surface: 'chatgpt' | 'perplexity' | 'gemini' | 'grok' | 'claude';
-  surfaceName: string;
-  conflictType: 'missing' | 'conflicting' | 'outdated' | 'hallucinated';
-  severity: 'low' | 'medium' | 'high' | 'critical';
-  status: 'open' | 'triaged' | 'proposed' | 'approved' | 'rejected' | 'resolved';
-  aiClaim: ConflictClaim;
-  evidence: ConflictClaim;
-  proposal?: ConflictClaim;
-  detectedAt: string;
-  updatedAt: string;
-  candorLevel?: 'high' | 'medium' | 'low';
-  candorDetail?: string[];
+function loadTriageOverrides(): Record<string, Conflict['status']> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(TRIAGE_STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, Conflict['status']>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveTriageOverrides(next: Record<string, Conflict['status']>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(TRIAGE_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore private browsing / quota errors cleanly
+  }
+}
+
+interface ConflictsApiResponse {
+  conflicts: Conflict[];
+  stats: ReconcileStats;
+  live: boolean;
+  decisionLive?: boolean;
+  error?: string;
 }
 
 function ConflictsContent() {
-  const conflicts: Conflict[] = [
-    {
-      id: 'conf_1',
-      entityId: 'ent_engenox',
-      entityName: 'Engenox',
-      entityType: 'Organization',
-      entityAvatar: '🧭',
-      surface: 'chatgpt',
-      surfaceName: 'ChatGPT',
-      conflictType: 'hallucinated',
-      severity: 'critical',
-      status: 'open',
-      aiClaim: {
-        value: '"Engenox was founded in 2023 by John Smith"',
-        confidence: 0.62,
-        sources: ['ChatGPT-4o training data'],
-        evidence: [],
-        status: 'disputed',
-        integrity: 'unknown',
-      },
-      evidence: {
-        value: 'No public record of "John Smith" as founder. Engenox incorporated 2024. Founder: Pixenox Solutions.',
-        confidence: 0.94,
-        sources: ['Delaware Corp Registry', 'Engenox.com/about'],
-        evidence: ['Certificate of Incorporation 2024', 'Engenox About page'],
-        status: 'verified',
-        integrity: 'intact',
-      },
-      proposal: {
-        value: 'Correct founding entity to "Pixenox Solutions (2024)". Flag ChatGPT assertion as hallucination.',
-        confidence: 0.89,
-        status: 'verified',
-        integrity: 'intact',
-      },
-      detectedAt: '2024-01-15T10:30:00Z',
-      updatedAt: '2024-01-15T10:30:00Z',
-      candorLevel: 'high',
-      candorDetail: ['High-confidence evidence from official registry'],
-    },
-    {
-      id: 'conf_2',
-      entityId: 'ent_ai_visibility',
-      entityName: 'AI Visibility',
-      entityType: 'Concept',
-      entityAvatar: '👁️',
-      surface: 'perplexity',
-      surfaceName: 'Perplexity',
-      conflictType: 'missing',
-      severity: 'high',
-      status: 'proposed',
-      aiClaim: {
-        value: '"AI Visibility is a term coined by Gartner in 2022"',
-        confidence: 0.48,
-        sources: ['Perplexity web search'],
-        status: 'fallback',
-        integrity: 'unknown',
-      },
-      evidence: {
-        value: 'Term appears in blog posts from 2021; no Gartner citation found.',
-        confidence: 0.72,
-        sources: ['Web archive', 'Academic citations'],
-        evidence: ['Blog post Jan 2021', 'Twitter thread Feb 2021'],
-        status: 'verified',
-        integrity: 'intact',
-      },
-      proposal: {
-        value: 'Add citation to earliest known usage; remove Gartner attribution.',
-        confidence: 0.78,
-        status: 'verified',
-        integrity: 'intact',
-      },
-      detectedAt: '2024-01-14T14:22:00Z',
-      updatedAt: '2024-01-15T09:15:00Z',
-      candorLevel: 'medium',
-      candorDetail: ['Evidence from web archive, not primary source'],
-    },
-    {
-      id: 'conf_3',
-      entityId: 'ent_founder',
-      entityName: 'Pixenox Solutions',
-      entityType: 'Organization',
-      entityAvatar: '🏢',
-      surface: 'gemini',
-      surfaceName: 'Gemini',
-      conflictType: 'conflicting',
-      severity: 'medium',
-      status: 'triaged',
-      aiClaim: {
-        value: '"Pixenox Solutions is a design agency based in London"',
-        confidence: 0.55,
-        sources: ['Gemini 1.5 Pro'],
-        status: 'disputed',
-        integrity: 'unknown',
-      },
-      evidence: {
-        value: 'Pixenox Solutions is registered in Delaware, USA. No UK entity found.',
-        confidence: 0.88,
-        sources: ['Delaware Corp Registry', 'Crunchbase'],
-        evidence: ['DE File Number 2024123456', 'Crunchbase profile'],
-        status: 'verified',
-        integrity: 'intact',
-      },
-      proposal: {
-        value: 'Update location to "Delaware, USA". Add clarification: agency + SaaS studio.',
-        confidence: 0.81,
-        status: 'verified',
-        integrity: 'intact',
-      },
-      detectedAt: '2024-01-13T09:15:00Z',
-      updatedAt: '2024-01-14T11:30:00Z',
-      candorLevel: 'high',
-    },
-    {
-      id: 'conf_4',
-      entityId: 'ent_competitor',
-      entityName: 'CompetitorX',
-      entityType: 'Organization',
-      entityAvatar: '⚔️',
-      surface: 'grok',
-      surfaceName: 'Grok',
-      conflictType: 'outdated',
-      severity: 'low',
-      status: 'resolved',
-      aiClaim: {
-        value: '"CompetitorX pricing starts at $99/mo"',
-        confidence: 0.42,
-        sources: ['Grok-2 training data (cutoff 2023)'],
-        status: 'fallback',
-        integrity: 'intact',
-      },
-      evidence: {
-        value: 'Current pricing: $49/mo (since Q3 2024). Source: CompetitorX.com/pricing',
-        confidence: 0.96,
-        sources: ['CompetitorX.com/pricing', 'Wayback Machine'],
-        status: 'verified',
-        integrity: 'intact',
-      },
-      proposal: {
-        value: 'Update pricing reference to current $49/mo with citation.',
-        confidence: 0.91,
-        status: 'verified',
-        integrity: 'intact',
-      },
-      detectedAt: '2024-01-12T16:45:00Z',
-      updatedAt: '2024-01-13T10:00:00Z',
-      candorLevel: 'high',
-    },
-    {
-      id: 'conf_5',
-      entityId: 'ent_product',
-      entityName: 'Engenox Atlas',
-      entityType: 'Product',
-      entityAvatar: '🗺️',
-      surface: 'claude',
-      surfaceName: 'Claude',
-      conflictType: 'missing',
-      severity: 'medium',
-      status: 'approved',
-      aiClaim: {
-        value: '"Engenox Atlas is a feature of the Engenox platform"',
-        confidence: 0.35,
-        sources: ['Claude training data'],
-        status: 'fallback',
-        integrity: 'unknown',
-      },
-      evidence: {
-        value: 'Atlas is the internal codename for the closed-loop orchestration engine. Not a user-facing product name.',
-        confidence: 0.93,
-        sources: ['Internal docs', 'Engenox architecture docs'],
-        status: 'verified',
-        integrity: 'intact',
-      },
-      proposal: {
-        value: 'Clarify: Atlas is the orchestration engine (internal). User-facing: "Engenox Perception", "Engenox Decision".',
-        confidence: 0.87,
-        status: 'verified',
-        integrity: 'intact',
-      },
-      detectedAt: '2024-01-11T11:20:00Z',
-      updatedAt: '2024-01-12T14:00:00Z',
-      candorLevel: 'high',
-    },
-  ];
+  const searchParams = useSearchParams();
+  const initialSurface = normalizeSurfaceParam(searchParams.get('surface'));
+
+  const [brandCard, setBrandCard] = React.useState<BrandCardProfile>(DEFAULT_BRAND_CARD);
+  const [brandLoaded, setBrandLoaded] = React.useState(false);
+  const [triageMap, setTriageMap] = React.useState<Record<string, Conflict['status']>>({});
 
   const [searchQuery, setSearchQuery] = React.useState('');
+  const [surfaceFilter, setSurfaceFilter] = React.useState<'all' | SurfaceSlug>(initialSurface);
   const [statusFilter, setStatusFilter] = React.useState<string>('all');
   const [severityFilter, setSeverityFilter] = React.useState<string>('all');
   const [typeFilter, setTypeFilter] = React.useState<string>('all');
   const [sortBy, setSortBy] = React.useState<string>('detectedAt_desc');
-  const [selectedConflict, setSelectedConflict] = React.useState<Conflict | null>(null);
+  const [selectedConflictId, setSelectedConflictId] = React.useState<string | null>(null);
 
-  const filteredConflicts = conflicts
-    .filter((c) => {
-      if (searchQuery && !c.entityName.toLowerCase().includes(searchQuery.toLowerCase()) &&
-        !c.aiClaim.value.toLowerCase().includes(searchQuery.toLowerCase())) {
-        return false;
+  React.useEffect(() => {
+    let active = true;
+    setBrandCard(loadBrandCard());
+    setTriageMap(loadTriageOverrides());
+    setBrandLoaded(true);
+
+    void fetchBrandCardFromKG().then((res) => {
+      if (active && res.source === 'kg') {
+        setBrandCard(res.profile);
       }
-      if (statusFilter !== 'all' && c.status !== statusFilter) return false;
-      if (severityFilter !== 'all' && c.severity !== severityFilter) return false;
-      if (typeFilter !== 'all' && c.conflictType !== typeFilter) return false;
-      return true;
-    })
-    .sort((a, b) => {
-      if (sortBy === 'detectedAt_desc') return new Date(b.detectedAt).getTime() - new Date(a.detectedAt).getTime();
-      if (sortBy === 'detectedAt_asc') return new Date(a.detectedAt).getTime() - new Date(b.detectedAt).getTime();
-      if (sortBy === 'severity_desc') {
-        const severityOrder = { critical: 4, high: 3, medium: 2, low: 1 };
-        return severityOrder[b.severity] - severityOrder[a.severity];
-      }
-      if (sortBy === 'severity_asc') {
-        const severityOrder = { critical: 4, high: 3, medium: 2, low: 1 };
-        return severityOrder[a.severity] - severityOrder[b.severity];
-      }
-      if (sortBy === 'status') return b.status.localeCompare(a.status);
-      if (sortBy === 'entityName') return a.entityName.localeCompare(b.entityName);
-      return new Date(b.detectedAt).getTime() - new Date(a.detectedAt).getTime();
     });
+    return () => {
+      active = false;
+    };
+  }, []);
 
-  const openConflicts = conflicts.filter(c => ['open', 'triaged', 'proposed'].includes(c.status)).length;
-  const resolvedConflicts = conflicts.filter(c => c.status === 'resolved').length;
-  const criticalConflicts = conflicts.filter(c => c.severity === 'critical').length;
+  React.useEffect(() => {
+    const param = normalizeSurfaceParam(searchParams.get('surface'));
+    setSurfaceFilter(param);
+  }, [searchParams]);
+
+  const { data, isLoading, isFetching, refetch } = useQuery<ConflictsApiResponse>({
+    queryKey: ['conflicts', brandCard.name, brandCard.website],
+    enabled: brandLoaded,
+    queryFn: async () => {
+      const res = await fetch('/api/conflicts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ brandCard }),
+        cache: 'no-store',
+      });
+      if (!res.ok) {
+        throw new Error(`Failed to fetch conflicts (${res.status})`);
+      }
+      return res.json() as Promise<ConflictsApiResponse>;
+    },
+  });
+
+  const isLive = data?.live === true;
+  const baseConflicts = isLive ? (data?.conflicts ?? []) : FALLBACK_CONFLICTS;
+  const conflicts = React.useMemo(
+    () =>
+      baseConflicts.map((c) => ({
+        ...c,
+        status: triageMap[c.id] ?? c.status,
+      })),
+    [baseConflicts, triageMap],
+  );
+
+  const handleStatusChange = (conflictId: string, nextStatus: Conflict['status']) => {
+    setTriageMap((prev) => {
+      const updated = { ...prev, [conflictId]: nextStatus };
+      saveTriageOverrides(updated);
+      return updated;
+    });
+  };
+
+  const filteredConflicts = React.useMemo(
+    () =>
+      conflicts
+        .filter((c) => {
+          if (surfaceFilter !== 'all' && c.surface !== surfaceFilter) return false;
+          if (
+            searchQuery &&
+            !c.entityName.toLowerCase().includes(searchQuery.toLowerCase()) &&
+            !c.aiClaim.value.toLowerCase().includes(searchQuery.toLowerCase()) &&
+            !(c.query ?? '').toLowerCase().includes(searchQuery.toLowerCase())
+          ) {
+            return false;
+          }
+          if (statusFilter !== 'all' && c.status !== statusFilter) return false;
+          if (severityFilter !== 'all' && c.severity !== severityFilter) return false;
+          if (typeFilter !== 'all' && c.conflictType !== typeFilter) return false;
+          return true;
+        })
+        .sort((a, b) => {
+          if (sortBy === 'detectedAt_desc') return new Date(b.detectedAt).getTime() - new Date(a.detectedAt).getTime();
+          if (sortBy === 'detectedAt_asc') return new Date(a.detectedAt).getTime() - new Date(b.detectedAt).getTime();
+          if (sortBy === 'severity_desc') {
+            const severityOrder = { critical: 4, high: 3, medium: 2, low: 1 };
+            return severityOrder[b.severity] - severityOrder[a.severity];
+          }
+          if (sortBy === 'severity_asc') {
+            const severityOrder = { critical: 4, high: 3, medium: 2, low: 1 };
+            return severityOrder[a.severity] - severityOrder[b.severity];
+          }
+          if (sortBy === 'status') return b.status.localeCompare(a.status);
+          if (sortBy === 'entityName') return a.entityName.localeCompare(b.entityName);
+          return new Date(b.detectedAt).getTime() - new Date(a.detectedAt).getTime();
+        }),
+    [conflicts, surfaceFilter, searchQuery, statusFilter, severityFilter, typeFilter, sortBy],
+  );
+
+  // Auto-select the first matching conflict when arriving from ?surface=...
+  React.useEffect(() => {
+    if (filteredConflicts.length > 0 && initialSurface !== 'all' && !selectedConflictId) {
+      setSelectedConflictId(filteredConflicts[0]!.id);
+    }
+  }, [filteredConflicts, initialSurface, selectedConflictId]);
+
+  const selectedConflict =
+    conflicts.find((c) => c.id === selectedConflictId) ?? null;
+
+  const openConflicts = conflicts.filter((c) => ['open', 'triaged', 'proposed'].includes(c.status)).length;
+  const resolvedConflicts = conflicts.filter((c) => c.status === 'resolved').length;
+  const criticalConflicts = conflicts.filter((c) => c.severity === 'critical').length;
+  const analyzedProbes = isLive ? (data?.stats?.analyzedProbes ?? 0) : conflicts.length;
+  const healthyProbes = isLive ? (data?.stats?.healthyProbes ?? 0) : 0;
 
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-6">
-        <div>
-          <h1 className="text-heading-xl font-bold text-text">Conflicts</h1>
-          <p className="text-body-sm text-text-muted mt-1">
-            Entity-level conflicts detected across AI surfaces. Triage → Propose → Approve → Resolve.
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-heading-xl font-bold text-text">Conflicts</h1>
+            <Badge variant={isLive ? 'success' : 'warning'} size="sm">
+              {isLive ? 'Perception Live (:9090)' : 'Preview Fixture'}
+            </Badge>
+            <Button variant="secondary" size="sm" onClick={() => void refetch()} disabled={isFetching}>
+              <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
+              Refresh
+            </Button>
+          </div>
+          <p className="text-body-sm text-text-muted">
+            Real-time brand-truth vs. AI-surface divergences for{' '}
+            <strong className="text-text">{brandCard.name}</strong> ({brandCard.website}). Triage → Propose → Resolve.
           </p>
         </div>
 
@@ -280,110 +312,119 @@ function ConflictsContent() {
           <CandorStat
             label="Open Conflicts"
             value={openConflicts}
-            delta={{ value: 3, label: 'this week', trend: 'up' }}
-            honesty="high"
-            honestyDetail={['Includes 2 newly detected this cycle']}
+            honesty={isLive ? 'high' : 'medium'}
+            honestyDetail={[
+              isLive
+                ? `Reconciled across ${analyzedProbes} live probe observation(s)`
+                : 'Preview fixture data (start Perception :9090 for live results)',
+            ]}
           />
           <CandorStat
             label="Critical"
             value={criticalConflicts}
-            unit=""
-            delta={{ value: -1, label: 'resolved', trend: 'down' }}
-            honesty="high"
+            honesty={isLive ? 'high' : 'medium'}
           />
           <CandorStat
             label="Resolved"
             value={resolvedConflicts}
-            delta={{ value: 4, label: 'this week', trend: 'up' }}
             honesty="high"
           />
           <CandorStat
-            label="Avg Resolution"
-            value={2.4}
-            unit="d"
-            ci={{ lower: 1.8, upper: 3.1, level: 0.9 }}
-            honesty="medium"
-            honestyDetail={['Small sample (n=12); CI will tighten with volume']}
+            label="Clean Probes"
+            value={healthyProbes}
+            honesty={isLive ? 'high' : 'low'}
+            honestyDetail={[
+              isLive
+                ? `${healthyProbes} of ${analyzedProbes} probes cited ${brandCard.website} without contradiction`
+                : 'Start Perception (:9090) for live counts',
+            ]}
           />
         </div>
       </div>
 
       {/* Controls */}
       <Panel variant="outlined" density="compact" className="space-y-4 p-4">
-        <div className="flex flex-col sm:flex-row gap-4" data-testid="filter-controls">
-          <div className="relative flex-1 max-w-md">
+        <div className="flex flex-wrap gap-3 items-center" data-testid="filter-controls">
+          <div className="relative flex-1 min-w-[200px] max-w-md">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-text-muted" aria-hidden="true" />
             <Input
               data-testid="search-input"
-              placeholder="Search conflicts..."
+              placeholder="Search conflicts, queries, or AI claims..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="pl-10"
             />
           </div>
-          <Select value={statusFilter} onValueChange={setStatusFilter}>
-            <Trigger data-testid="status-filter" className="w-full sm:w-40">
-              <SelectPrimitive.Value placeholder="All statuses" />
-              <ChevronDown className="ml-auto h-4 w-4" aria-hidden="true" />
-            </Trigger>
-            <Content>
-              <Viewport>
-                <Item value="all" data-value="all">All statuses</Item>
-                <Item value="open" data-value="open">Open</Item>
-                <Item value="triaged" data-value="triaged">Triaged</Item>
-                <Item value="proposed" data-value="proposed">Proposed</Item>
-                <Item value="approved" data-value="approved">Approved</Item>
-                <Item value="rejected" data-value="rejected">Rejected</Item>
-                <Item value="resolved" data-value="resolved">Resolved</Item>
-              </Viewport>
-            </Content>
-          </Select>
-          <Select value={severityFilter} onValueChange={setSeverityFilter}>
-            <Trigger data-testid="severity-filter" className="w-full sm:w-40">
-              <SelectPrimitive.Value placeholder="All severities" />
-              <ChevronDown className="ml-auto h-4 w-4" aria-hidden="true" />
-            </Trigger>
-            <Content>
-              <Viewport>
-                <Item value="all" data-value="all">All severities</Item>
-                <Item value="critical" data-value="critical">Critical</Item>
-                <Item value="high" data-value="high">High</Item>
-                <Item value="medium" data-value="medium">Medium</Item>
-                <Item value="low" data-value="low">Low</Item>
-              </Viewport>
-            </Content>
-          </Select>
-          <Select value={typeFilter} onValueChange={setTypeFilter}>
-            <Trigger data-testid="type-filter" className="w-full sm:w-40">
-              <SelectPrimitive.Value placeholder="All types" />
-              <ChevronDown className="ml-auto h-4 w-4" aria-hidden="true" />
-            </Trigger>
-            <Content>
-              <Viewport>
-                <Item value="all" data-value="all">All types</Item>
-                <Item value="missing" data-value="missing">Missing</Item>
-                <Item value="conflicting" data-value="conflicting">Conflicting</Item>
-                <Item value="outdated" data-value="outdated">Outdated</Item>
-                <Item value="hallucinated" data-value="hallucinated">Hallucinated</Item>
-              </Viewport>
-            </Content>
-          </Select>
-          <Select value={sortBy} onValueChange={setSortBy}>
-            <Trigger data-testid="sort-select" className="w-full sm:w-44">
-              <SelectPrimitive.Value placeholder="Sort by" />
-              <ChevronDown className="ml-auto h-4 w-4" aria-hidden="true" />
-            </Trigger>
-            <Content>
-              <Viewport>
-                <Item value="detectedAt_desc" data-value="detectedAt_desc">Detected (newest)</Item>
-                <Item value="detectedAt_asc" data-value="detectedAt_asc">Detected (oldest)</Item>
-                <Item value="severity_desc" data-value="severity_desc">Severity (highest)</Item>
-                <Item value="severity_asc" data-value="severity_asc">Severity (lowest)</Item>
-                <Item value="status" data-value="status">Status</Item>
-                <Item value="entityName" data-value="entityName">Entity Name</Item>
-              </Viewport>
-            </Content>
-          </Select>
+          <select
+            aria-label="Filter by AI surface"
+            data-testid="surface-filter"
+            value={surfaceFilter}
+            onChange={(e) => setSurfaceFilter(e.target.value as 'all' | SurfaceSlug)}
+            className="h-9 rounded-md border border-border bg-surface-raised px-3 text-body-sm text-text"
+          >
+            <option value="all">All surfaces</option>
+            <option value="chatgpt">ChatGPT</option>
+            <option value="perplexity">Perplexity</option>
+            <option value="gemini">Gemini</option>
+            <option value="claude">Claude</option>
+            <option value="grok">Grok</option>
+          </select>
+          <select
+            aria-label="Filter by status"
+            data-testid="status-filter"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="h-9 rounded-md border border-border bg-surface-raised px-3 text-body-sm text-text"
+          >
+            <option value="all">All statuses</option>
+            <option value="open">Open</option>
+            <option value="triaged">Triaged</option>
+            <option value="proposed">Proposed</option>
+            <option value="approved">Approved</option>
+            <option value="rejected">Rejected</option>
+            <option value="resolved">Resolved</option>
+          </select>
+          <select
+            aria-label="Filter by severity"
+            data-testid="severity-filter"
+            value={severityFilter}
+            onChange={(e) => setSeverityFilter(e.target.value)}
+            className="h-9 rounded-md border border-border bg-surface-raised px-3 text-body-sm text-text"
+          >
+            <option value="all">All severities</option>
+            <option value="critical">Critical</option>
+            <option value="high">High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+          </select>
+          <select
+            aria-label="Filter by conflict type"
+            data-testid="type-filter"
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value)}
+            className="h-9 rounded-md border border-border bg-surface-raised px-3 text-body-sm text-text"
+          >
+            <option value="all">All types</option>
+            {CONFLICT_TYPE_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Sort conflicts"
+            data-testid="sort-select"
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value)}
+            className="h-9 rounded-md border border-border bg-surface-raised px-3 text-body-sm text-text"
+          >
+            <option value="detectedAt_desc">Detected (newest)</option>
+            <option value="detectedAt_asc">Detected (oldest)</option>
+            <option value="severity_desc">Severity (highest)</option>
+            <option value="severity_asc">Severity (lowest)</option>
+            <option value="status">Status</option>
+            <option value="entityName">Entity Name</option>
+          </select>
         </div>
       </Panel>
 
@@ -396,13 +437,50 @@ function ConflictsContent() {
               <Badge variant="outline" size="sm">{filteredConflicts.length} results</Badge>
             </div>
           }
-          description="Conflicts detected by the perception layer. Click to view details and propose resolutions."
+          description="Conflicts diagnosed between live Perception probes and your Brand Card. Click any row to inspect evidence and propose a fix."
         >
-          {filteredConflicts.length === 0 ? (
-            <EmptyStates.NoPerceptionData
-              customTitle="No Conflicts Found"
-              customDescription="Adjust your filters or run an AtlasCycle to detect new conflicts."
-            />
+          {isLoading ? (
+            <p className="text-body-sm text-text-muted py-6">Diagnosing conflicts against live probes...</p>
+          ) : filteredConflicts.length === 0 ? (
+            isLive && analyzedProbes > 0 && conflicts.length === 0 ? (
+              <div className="rounded-md border border-success/30 bg-success/10 p-4 flex flex-wrap items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <p className="text-body-sm font-semibold text-success flex items-center gap-2">
+                    <CheckCircle className="h-4 w-4" />
+                    No Conflicts Across {analyzedProbes} Live Probe(s)
+                  </p>
+                  <p className="text-body-xs text-text-muted">
+                    Every probed surface verified clean against {brandCard.name} ({brandCard.website}). Run additional buyer queries on Perception to test deeper topics.
+                  </p>
+                </div>
+                <Button variant="secondary" size="sm" onClick={() => (window.location.href = '/perception')}>
+                  Run More Probes
+                </Button>
+              </div>
+            ) : (
+              <EmptyStates.NoPerceptionData
+                customTitle={analyzedProbes === 0 && isLive ? 'No Live Probes Recorded Yet' : 'No Matching Conflicts'}
+                customDescription={
+                  analyzedProbes === 0 && isLive
+                    ? 'Run a live probe in the Perception Workbench first so Engenox can compare AI answers against your Brand Card.'
+                    : 'Adjust your surface, status, severity, or conflict-type filters.'
+                }
+                customPrimaryAction={{
+                  label: analyzedProbes === 0 && isLive ? 'Open Perception Workbench' : 'Reset Filters',
+                  onClick: () => {
+                    if (analyzedProbes === 0 && isLive) {
+                      window.location.href = '/perception';
+                      return;
+                    }
+                    setSurfaceFilter('all');
+                    setStatusFilter('all');
+                    setSeverityFilter('all');
+                    setTypeFilter('all');
+                    setSearchQuery('');
+                  },
+                }}
+              />
+            )
           ) : (
             <div className="divide-y divide-border">
               {filteredConflicts.map((conflict) => (
@@ -410,7 +488,7 @@ function ConflictsContent() {
                   key={conflict.id}
                   conflict={conflict}
                   isSelected={selectedConflict?.id === conflict.id}
-                  onClick={() => setSelectedConflict(conflict)}
+                  onClick={() => setSelectedConflictId(conflict.id)}
                 />
               ))}
             </div>
@@ -422,7 +500,9 @@ function ConflictsContent() {
       {selectedConflict && (
         <ConflictDetailPanel
           conflict={selectedConflict}
-          onClose={() => setSelectedConflict(null)}
+          brandCard={brandCard}
+          onClose={() => setSelectedConflictId(null)}
+          onStatusChange={(next) => handleStatusChange(selectedConflict.id, next)}
         />
       )}
     </div>
@@ -444,7 +524,7 @@ function ConflictRow({ conflict, isSelected, onClick }: ConflictRowProps) {
   };
 
   const statusConfig = {
-    open: { label: 'Open', color: 'text-text-muted bg-surface-muted' },
+    open: { label: 'Unresolved', color: 'text-text-muted bg-surface-muted' },
     triaged: { label: 'Triaged', color: 'text-brand bg-brand/10 border-brand/20' },
     proposed: { label: 'Proposed', color: 'text-warning bg-warning/10 border-warning/20' },
     approved: { label: 'Approved', color: 'text-success bg-success/10 border-success/20' },
@@ -473,19 +553,34 @@ function ConflictRow({ conflict, isSelected, onClick }: ConflictRowProps) {
       <div className="flex flex-col sm:flex-row sm:items-center gap-4">
         {/* Entity + Surface */}
         <div className="flex items-center gap-3 min-w-0 flex-1">
-          {conflict.entityAvatar && <span className="h-8 w-8 rounded-full bg-brand/10 flex items-center justify-center text-lg shrink-0">{conflict.entityAvatar}</span>}
+          {conflict.entityAvatar && (
+            <span className="h-8 w-8 rounded-full bg-brand/10 flex items-center justify-center text-lg shrink-0">
+              {conflict.entityAvatar}
+            </span>
+          )}
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="font-medium text-text truncate">{conflict.entityName}</span>
               <Badge variant="outline" size="xs" className="text-body-xs">{conflict.entityType}</Badge>
+              {conflict.occurrenceCount > 1 && (
+                <Badge variant="outline" size="xs" className="text-body-xs font-mono">
+                  ×{conflict.occurrenceCount} probes
+                </Badge>
+              )}
             </div>
-            <div className="flex items-center gap-2 text-body-xs text-text-muted">
+            <div className="flex flex-wrap items-center gap-2 text-body-xs text-text-muted mt-0.5">
               <span className="px-1.5 py-0.5 rounded text-body-xs bg-brand/10 text-brand">
                 {conflict.surfaceName}
               </span>
-              <span className="px-1.5 py-0.5 rounded text-body-xs bg-surface-muted border border-border">
+              <span
+                title={CONFLICT_TYPE_HINTS[conflict.conflictType]}
+                className="px-1.5 py-0.5 rounded text-body-xs bg-surface-muted border border-border"
+              >
                 {conflict.conflictType}
               </span>
+              {conflict.modelId && (
+                <span className="font-mono text-text-muted">{conflict.modelId}</span>
+              )}
             </div>
           </div>
         </div>
@@ -499,16 +594,31 @@ function ConflictRow({ conflict, isSelected, onClick }: ConflictRowProps) {
           <Badge variant="outline" size="sm" className={sta.color}>
             {sta.label}
           </Badge>
-          <Eye className="h-4 w-4 text-text-muted opacity-50 hover:opacity-100 transition-opacity" aria-hidden="true" />
+          <span className="inline-flex items-center gap-1.5 rounded-md border border-brand/30 bg-brand/10 px-2.5 py-1 text-body-xs font-medium text-brand">
+            <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+            Inspect &amp; Fix
+          </span>
         </div>
       </div>
 
       {/* AI Claim preview */}
       <div className="mt-3 pl-12 sm:pl-0 sm:ml-12 border-t border-border/50 pt-3">
+        {conflict.query && (
+          <p className="text-body-xs text-text font-medium mb-1">Query: {conflict.query}</p>
+        )}
         <div className="flex items-start gap-3 text-body-xs">
           <span className="flex-shrink-0 w-16 text-text-muted font-medium">AI Claim:</span>
           <p className="text-text-muted flex-1 line-clamp-2">{conflict.aiClaim.value}</p>
-          <Badge variant={conflict.aiClaim.status === 'verified' ? 'success' : conflict.aiClaim.status === 'fallback' ? 'warning' : 'outline'} size="xs">
+          <Badge
+            variant={
+              conflict.aiClaim.status === 'verified'
+                ? 'success'
+                : conflict.aiClaim.status === 'fallback' || conflict.aiClaim.status === 'disputed'
+                  ? 'warning'
+                  : 'outline'
+            }
+            size="xs"
+          >
             {conflict.aiClaim.status || 'pending'}
           </Badge>
         </div>
@@ -517,42 +627,293 @@ function ConflictRow({ conflict, isSelected, onClick }: ConflictRowProps) {
   );
 }
 
-function ConflictDetailPanel({ conflict, onClose }: { conflict: Conflict; onClose: () => void }) {
-  return (
-    <div className="fixed inset-0 z-50 lg:relative lg:static lg:z-auto">
-      {/* Mobile overlay */}
-      <div className="lg:hidden fixed inset-0 bg-background/95 backdrop-blur-sm z-40" onClick={onClose} />
+interface DecisionAuditResult {
+  traceId: string;
+  conflictId: string;
+  outcome: 'ACCEPTED' | 'VETOED' | 'DEMAND_REPLAN_ESCALATED' | 'FALLBACK';
+  replanned: boolean;
+  verifierPassed: boolean;
+  verifierReason?: string;
+  adjudicate: {
+    conflictType: string;
+    severity: number;
+    explainer: string;
+    status: string;
+    modelId: string;
+    grounded: boolean;
+  };
+  draft: {
+    artifactKind: string;
+    payload: string;
+    schemaValidated: boolean;
+    status: string;
+    modelId: string;
+  };
+  critique?: {
+    verdict: string;
+    plannerFamily: number;
+    criticFamily: number;
+    crossFamilyVerified: boolean;
+    summary: string;
+    objections: Array<{
+      perturbation: string;
+      estimatorImpact: string;
+      symptom: string;
+    }>;
+    status: string;
+    modelId: string;
+  };
+}
 
-      <Panel variant="outlined" className="lg:w-full animate-in slide-in-from-right">
-        <PanelSection
-          title={
-            <div className="flex items-start justify-between">
-              <div className="flex items-center gap-3">
-                {conflict.entityAvatar && <span className="h-10 w-10 rounded-full bg-brand/10 flex items-center justify-center text-xl">{conflict.entityAvatar}</span>}
-                <div>
-                  <h3 className="text-heading-md font-semibold text-text">{conflict.entityName}</h3>
-                  <p className="text-body-sm text-text-muted">{conflict.entityType} • {conflict.surfaceName}</p>
+function modelFamilyName(family: number): string {
+  switch (family) {
+    case 1:
+      return 'ANTHROPIC';
+    case 2:
+      return 'OPENAI';
+    case 3:
+      return 'GOOGLE';
+    default:
+      return 'UNSPECIFIED';
+  }
+}
+
+function ConflictDetailPanel({
+  conflict,
+  brandCard,
+  onClose,
+  onStatusChange,
+}: {
+  conflict: Conflict;
+  brandCard: BrandCardProfile;
+  onClose: () => void;
+  onStatusChange: (nextStatus: Conflict['status']) => void;
+}) {
+  const [proposing, setProposing] = React.useState(false);
+  const [proposeError, setProposeError] = React.useState<string | null>(null);
+  const [proposedId, setProposedId] = React.useState<string | null>(null);
+  const [inspectedClaim, setInspectedClaim] = React.useState<string | null>(null);
+  const [runningDecision, setRunningDecision] = React.useState(false);
+  const [decisionError, setDecisionError] = React.useState<string | null>(null);
+  const [decisionAudit, setDecisionAudit] = React.useState<DecisionAuditResult | null>(null);
+
+  React.useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [onClose]);
+
+  React.useEffect(() => {
+    setDecisionAudit(null);
+    setDecisionError(null);
+    let cancelled = false;
+    void fetch(`/api/decision?conflictId=${encodeURIComponent(conflict.id)}&limit=1`, {
+      cache: 'no-store',
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json: { decisions?: DecisionAuditResult[] } | null) => {
+        if (!cancelled && json?.decisions && json.decisions.length > 0) {
+          setDecisionAudit(json.decisions[0]!);
+        }
+      })
+      .catch(() => {
+        // Ignore non-fatal background lookup
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [conflict.id]);
+
+  const handleRunDecision = async () => {
+    setRunningDecision(true);
+    setDecisionError(null);
+    try {
+      const res = await fetch('/api/decision', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          conflictId: conflict.id,
+          brandCard,
+          idempotencyKey: `ui-decision-${conflict.id}-${Date.now()}`,
+        }),
+      });
+      const json = (await res.json()) as {
+        audits?: DecisionAuditResult[];
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(json.error ?? 'Decision pipeline failed');
+      }
+      if (json.audits && json.audits.length > 0) {
+        setDecisionAudit(json.audits[0]!);
+      }
+    } catch (err) {
+      setDecisionError(err instanceof Error ? err.message : 'Unable to run Decision pipeline');
+    } finally {
+      setRunningDecision(false);
+    }
+  };
+
+  const handlePropose = async () => {
+    setProposing(true);
+    setProposeError(null);
+    try {
+      let paramsPayload: Record<string, unknown>;
+      if (
+        decisionAudit?.outcome === 'ACCEPTED' &&
+        decisionAudit.draft.artifactKind === 'schemaJsonLd' &&
+        decisionAudit.draft.payload
+      ) {
+        paramsPayload = { schemaJsonLd: decisionAudit.draft.payload };
+      } else if (
+        decisionAudit?.outcome === 'ACCEPTED' &&
+        decisionAudit.draft.payload
+      ) {
+        paramsPayload = { contentBrief: decisionAudit.draft.payload };
+      } else {
+        const brief = [
+          `Target: ${conflict.entityName} (${conflict.surfaceName})`,
+          `Conflict Type: ${conflict.conflictType}`,
+          conflict.query ? `Query: ${conflict.query}` : '',
+          `AI Claim: ${conflict.aiClaim.value}`,
+          `Brand Truth: ${conflict.evidence.value}`,
+          `Proposed Fix: ${conflict.proposal?.value ?? 'Align canonical page metadata and JSON-LD.'}`,
+        ]
+          .filter(Boolean)
+          .join('\n');
+        paramsPayload = { contentBrief: brief };
+      }
+
+      const res = await fetch('/api/interventions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          conflictId: conflict.id,
+          params: paramsPayload,
+        }),
+      });
+      const json = (await res.json()) as {
+        proposal?: { id?: string };
+        proposalId?: string;
+        id?: string;
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(json.error ?? 'Failed to propose intervention');
+      }
+      const proposalId = json.proposal?.id ?? json.proposalId ?? json.id;
+      const id = proposalId ?? conflict.id;
+      onStatusChange('proposed');
+      setProposedId(id);
+      window.location.href = proposalId
+        ? `/interventions/${encodeURIComponent(proposalId)}`
+        : '/interventions';
+    } catch (err) {
+      setProposeError(err instanceof Error ? err.message : 'Unable to propose intervention');
+    } finally {
+      setProposing(false);
+    }
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Inspect conflict for ${conflict.entityName}`}
+      className="fixed inset-0 z-50 flex justify-end"
+    >
+      <div
+        className="fixed inset-0 bg-background/80 backdrop-blur-sm"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+      <div className="relative z-10 h-full w-full max-w-3xl overflow-y-auto border-l border-border bg-surface p-4 sm:p-6 shadow-2xl">
+        <Panel variant="outlined" className="w-full">
+          <PanelSection
+            title={
+              <div className="flex items-start justify-between">
+                <div className="flex items-center gap-3">
+                  {conflict.entityAvatar && (
+                    <span className="h-10 w-10 rounded-full bg-brand/10 flex items-center justify-center text-xl">
+                      {conflict.entityAvatar}
+                    </span>
+                  )}
+                  <div>
+                    <h3 className="text-heading-md font-semibold text-text">{conflict.entityName}</h3>
+                    <p className="text-body-sm text-text-muted">
+                      {conflict.entityType} • {conflict.surfaceName} • {conflict.conflictType}
+                    </p>
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="p-2 text-text-muted hover:text-text hover:bg-surface-muted rounded-lg transition-colors"
+                  aria-label="Close panel"
+                >
+                  <XCircle className="h-5 w-5" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={onClose}
-                className="lg:hidden p-2 text-text-muted hover:text-text hover:bg-surface-muted rounded-lg transition-colors"
-                aria-label="Close panel"
-              >
-                <XCircle className="h-5 w-5" />
-              </button>
+            }
+          >
+            {/* Panel 1 — Perceived Query & Evidence Context */}
+            <div className="mb-4 rounded-md border border-border bg-surface-muted/40 p-3 space-y-1.5 text-body-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-text">
+                  Panel 1–3 · Perceived Answer vs. Brand Truth
+                </span>
+                <span className="font-mono text-text-muted">
+                  {conflict.surfaceName}
+                  {conflict.modelId ? ` · ${conflict.modelId}` : ''}
+                  {conflict.probeId ? ` · probe ${conflict.probeId}` : ''}
+                </span>
+              </div>
+              {conflict.query && (
+                <p className="text-text">
+                  <strong className="text-text-muted">Buyer Query:</strong> {conflict.query}
+                </p>
+              )}
+              <p className="text-text-muted">
+                <strong className="text-text">Diagnosis ({conflict.conflictType}):</strong>{' '}
+                {CONFLICT_TYPE_HINTS[conflict.conflictType]}
+              </p>
             </div>
-          }
-        >
-          {/* Conflict Trio */}
+
+            {/* Conflict Trio */}
           <ConflictTrio
             aiClaim={conflict.aiClaim}
             evidence={conflict.evidence}
             proposal={conflict.proposal ?? { value: '', status: 'pending', integrity: 'unknown' }}
             entity={{ name: conflict.entityName, type: conflict.entityType, avatar: conflict.entityAvatar ?? '' }}
-            onViewEvidence={(claim) => alert(JSON.stringify(claim, null, 2))}
+            onViewEvidence={(claim) => setInspectedClaim(JSON.stringify(claim, null, 2))}
           />
+
+          {inspectedClaim && (
+            <div className="mt-3 rounded-md border border-border bg-surface-muted p-3">
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-body-xs font-semibold text-text">Raw Claim Evidence</span>
+                <button
+                  type="button"
+                  onClick={() => setInspectedClaim(null)}
+                  className="text-body-xs text-text-muted hover:text-text"
+                >
+                  Hide
+                </button>
+              </div>
+              <pre className="text-body-xs font-mono text-text-muted overflow-x-auto whitespace-pre-wrap">
+                {inspectedClaim}
+              </pre>
+            </div>
+          )}
 
           {/* Candor Assessment */}
           {conflict.candorLevel && (
@@ -568,33 +929,210 @@ function ConflictDetailPanel({ conflict, onClose }: { conflict: Conflict; onClos
           )}
 
           {/* Provenance */}
-          {conflict.proposal && (
+          <>
+            <PanelDivider className="my-4" />
+            <div className="space-y-2">
+              <p className="font-medium text-text">Provenance Chain</p>
+              <ProvenanceStrip
+                entries={[
+                  {
+                    id: '1',
+                    sourceId: `perception:${conflict.surface}`,
+                    claim: `Captured via ${conflict.modelId || conflict.probeMode || 'probe'} (probe ${conflict.probeId})`,
+                    status: conflict.probeMode === 'local_fallback' ? 'fallback' : 'verified',
+                    confidence: conflict.aiClaim.confidence ?? 0.5,
+                    evidence: conflict.aiClaim.sources ?? [conflict.surfaceName],
+                    timestamp: new Date(conflict.detectedAt),
+                    integrity: conflict.aiClaim.integrity ?? 'intact',
+                  },
+                  {
+                    id: '2',
+                    sourceId: 'reconcile:brand-card',
+                    claim: `Adjudicated as ${conflict.conflictType} against Brand Card`,
+                    status: 'verified',
+                    confidence: conflict.evidence.confidence ?? 0.95,
+                    evidence: conflict.evidence.sources ?? ['Brand Card'],
+                    timestamp: new Date(conflict.updatedAt),
+                    integrity: 'intact',
+                  },
+                ]}
+                showIntegrity
+                density="compact"
+                onEntryClick={(entry) => setInspectedClaim(JSON.stringify(entry, null, 2))}
+              />
+            </div>
+          </>
+
+          {decisionError && (
+            <div className="mt-3 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-body-xs text-warning">
+              {decisionError}
+            </div>
+          )}
+
+          {decisionAudit && (
             <>
               <PanelDivider className="my-4" />
-              <div className="space-y-2">
-                <p className="font-medium text-text">Provenance Chain</p>
-                <ProvenanceStrip
-                  entries={[
-                    { id: '1', sourceId: 'perception:chatgpt', claim: `Extracted from ${conflict.surfaceName}`, status: 'verified', confidence: 0.62, evidence: ['GSC response'], timestamp: new Date(conflict.detectedAt), integrity: 'intact' },
-                    { id: '2', sourceId: 'adjudicate:conflict', claim: `Adjudicated as ${conflict.conflictType}`, status: 'verified', confidence: 0.88, evidence: ['Brand truth KB'], timestamp: new Date(conflict.updatedAt), integrity: 'intact' },
-                  ]}
-                  showIntegrity
-                  density="compact"
-                />
+              <div className="space-y-3 rounded-md border border-border bg-surface-muted/40 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-body-sm font-semibold text-text">
+                    Step 2 — Decision Audit (Adjudicate → Draft → Critique)
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge
+                      variant={decisionAudit.outcome === 'ACCEPTED' ? 'success' : 'critical'}
+                      size="xs"
+                    >
+                      {decisionAudit.outcome}
+                    </Badge>
+                    <Badge
+                      variant={decisionAudit.verifierPassed ? 'success' : 'warning'}
+                      size="xs"
+                    >
+                      libs/verifier {decisionAudit.verifierPassed ? '✓' : 'Blocked'}
+                    </Badge>
+                    {decisionAudit.replanned && (
+                      <Badge variant="outline" size="xs">
+                        1-Shot Replanned
+                      </Badge>
+                    )}
+                  </div>
+                </div>
+
+                {decisionAudit.verifierReason && !decisionAudit.verifierPassed && (
+                  <p className="text-body-xs text-warning">{decisionAudit.verifierReason}</p>
+                )}
+
+                <div className="grid grid-cols-1 gap-2 text-body-xs">
+                  <div className="rounded border border-border bg-surface p-2 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-text">1. Seam 3 · Adjudicate</span>
+                      <Badge variant="outline" size="xs">
+                        {decisionAudit.adjudicate.modelId}
+                      </Badge>
+                    </div>
+                    <p className="text-text-muted">
+                      Type: <strong className="text-text">{decisionAudit.adjudicate.conflictType}</strong> ·
+                      Severity: {(decisionAudit.adjudicate.severity * 100).toFixed(0)}%
+                    </p>
+                    <p className="text-text-muted">{decisionAudit.adjudicate.explainer}</p>
+                  </div>
+
+                  <div className="rounded border border-border bg-surface p-2 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-text">
+                        2. Seam 2 · Draft ({decisionAudit.draft.artifactKind})
+                      </span>
+                      <Badge variant={decisionAudit.draft.schemaValidated ? 'success' : 'warning'} size="xs">
+                        {decisionAudit.draft.modelId}
+                      </Badge>
+                    </div>
+                    <pre className="text-[11px] font-mono text-text-muted overflow-x-auto whitespace-pre-wrap max-h-32">
+                      {decisionAudit.draft.payload || '(no draft payload)'}
+                    </pre>
+                  </div>
+
+                  {decisionAudit.critique && (
+                    <div className="rounded border border-border bg-surface p-2 space-y-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-text">
+                          3. Seam 6 · Cross-Family Critique ({decisionAudit.critique.verdict})
+                        </span>
+                        <Badge
+                          variant={decisionAudit.critique.crossFamilyVerified ? 'success' : 'critical'}
+                          size="xs"
+                        >
+                          {modelFamilyName(decisionAudit.critique.plannerFamily)} ≠{' '}
+                          {modelFamilyName(decisionAudit.critique.criticFamily)} · {decisionAudit.critique.modelId}
+                        </Badge>
+                      </div>
+                      {decisionAudit.critique.summary && (
+                        <p className="text-text-muted">{decisionAudit.critique.summary}</p>
+                      )}
+                      {decisionAudit.critique.objections.length > 0 && (
+                        <ul className="list-disc list-inside text-text-muted space-y-0.5">
+                          {decisionAudit.critique.objections.map((obj, idx) => (
+                            <li key={`${obj.perturbation}-${idx}`}>
+                              <span className="font-mono text-text">{obj.perturbation}</span> (
+                              {obj.estimatorImpact}): {obj.symptom}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
             </>
           )}
 
-          <div className="mt-4 flex items-center justify-end gap-2 pt-4 border-t border-border">
-            <button type="button" onClick={onClose} className="px-4 py-2 text-body-sm border border-border text-text hover:bg-surface-muted rounded-md transition-colors">
-              Close
-            </button>
-            <button type="button" className="px-4 py-2 text-body-sm bg-brand text-background hover:bg-brand/90 rounded-md transition-colors">
-              View Full Details →
-            </button>
+          {proposeError && (
+            <div className="mt-3 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-body-xs text-warning">
+              {proposeError}
+            </div>
+          )}
+          {proposedId && !proposeError && (
+            <div className="mt-3 rounded-md border border-success/30 bg-success/10 px-3 py-2 text-body-xs text-success">
+              Intervention linked ({proposedId}).{' '}
+              <a href="/interventions" className="underline font-medium">
+                View in Interventions
+              </a>
+            </div>
+          )}
+
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 pt-4 border-t border-border">
+            <div className="flex flex-wrap items-center gap-2">
+              {conflict.status !== 'triaged' && conflict.status !== 'resolved' && (
+                <Button variant="secondary" size="sm" onClick={() => onStatusChange('triaged')}>
+                  Mark Triaged
+                </Button>
+              )}
+              {conflict.status !== 'resolved' ? (
+                <Button variant="secondary" size="sm" onClick={() => onStatusChange('resolved')}>
+                  Mark Resolved
+                </Button>
+              ) : (
+                <Button variant="secondary" size="sm" onClick={() => onStatusChange('open')}>
+                  Reopen
+                </Button>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 text-body-sm border border-border text-text hover:bg-surface-muted rounded-md transition-colors"
+              >
+                Close
+              </button>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  window.location.href = `/interventions?conflictId=${encodeURIComponent(conflict.id)}`;
+                }}
+              >
+                View Related Interventions →
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => void handleRunDecision()}
+                disabled={runningDecision}
+              >
+                {runningDecision ? 'Running 3 Seams...' : 'Run Decision (3 Seams)'}
+              </Button>
+              <Button variant="primary" size="sm" onClick={() => void handlePropose()} disabled={proposing}>
+                {proposing
+                  ? 'Proposing...'
+                  : decisionAudit?.outcome === 'ACCEPTED'
+                    ? 'Stage Verified PR'
+                    : 'Propose Intervention'}
+              </Button>
+            </div>
           </div>
-        </PanelSection>
-      </Panel>
+          </PanelSection>
+        </Panel>
+      </div>
     </div>
   );
 }

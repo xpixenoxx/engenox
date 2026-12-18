@@ -14,6 +14,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"sync"
 	"time"
 
 	"github.com/engenox/contracts/generated/go/engenox/entity/v1"
@@ -200,4 +201,38 @@ func joinLines(lines []string) string {
 		result += "\n" + lines[i]
 	}
 	return result
+}
+
+// ManifestStore persists generated signed intervention manifests.
+type ManifestStore interface {
+	Save(ctx context.Context, m *Manifest) error
+	GetByInterventionID(ctx context.Context, tenantID, interventionID string) (*Manifest, bool)
+}
+
+type InMemoryManifestStore struct {
+	mu        sync.RWMutex
+	manifests map[string]*Manifest
+}
+
+func NewInMemoryManifestStore() *InMemoryManifestStore {
+	return &InMemoryManifestStore{
+		manifests: make(map[string]*Manifest),
+	}
+}
+
+func (s *InMemoryManifestStore) Save(_ context.Context, m *Manifest) error {
+	if m == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.manifests[m.TenantID+":"+m.InterventionID] = m
+	return nil
+}
+
+func (s *InMemoryManifestStore) GetByInterventionID(_ context.Context, tenantID, interventionID string) (*Manifest, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	m, ok := s.manifests[tenantID+":"+interventionID]
+	return m, ok
 }

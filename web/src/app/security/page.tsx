@@ -6,7 +6,7 @@ import Link from 'next/link';
 
 export const metadata: Metadata = {
   title: 'Security Policy — Engenox',
-  description: 'Security practices, vulnerability disclosure, and compliance for Engenox AI Visibility Operating System',
+  description: 'Security practices, vulnerability disclosure, and compliance for Engenox Atlas AI Brand Presence Platform',
 };
 
 export default function SecurityPage() {
@@ -85,7 +85,7 @@ export default function SecurityPage() {
               <li>WorkOS AuthKit (OIDC/SAML) — no password storage by us</li>
               <li>MFA required for all admin roles; enforced via WorkOS policies</li>
               <li>Session JWTs: 15min access, 7-day refresh, edge-validated at Cloudflare Workers</li>
-              <li>SCIM provisioning for Enterprise; Just-In-Time for Growth</li>
+              <li>Just-In-Time WorkOS OIDC/SAML provisioning for workspace members</li>
             </ul>
 
             <h3 className="text-body font-medium text-text mb-2">3.2 Authorization (Cedar Two-Pass Gate)</h3>

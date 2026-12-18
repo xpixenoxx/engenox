@@ -58,7 +58,7 @@ DropdownMenuGroup.displayName = DropdownMenuPrimitive.Group.displayName;
 
 const DropdownMenuLabel = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.Label>,
-  React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Label>
+  React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Label> & { inset?: boolean }
 >(({ className, inset, ...props }, ref) => (
   <DropdownMenuPrimitive.Label
     ref={ref}
@@ -70,8 +70,8 @@ DropdownMenuLabel.displayName = DropdownMenuPrimitive.Label.displayName;
 
 const DropdownMenuItem = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.Item>,
-  React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Item> & { inset?: boolean; icon?: React.ReactNode; shortcut?: string }
->(({ className, inset, icon, shortcut, ...props }, ref) => (
+  React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Item> & { inset?: boolean; icon?: React.ReactNode; shortcut?: string; checked?: boolean }
+>(({ className, inset, icon, shortcut, checked, ...props }, ref) => (
   <DropdownMenuPrimitive.Item
     ref={ref}
     className={clsx(
@@ -90,7 +90,7 @@ const DropdownMenuItem = React.forwardRef<
         {shortcut}
       </span>
     )}
-    {props.checked && <Check className="ml-auto h-4 w-4 text-brand" aria-hidden="true" />}
+    {checked && <Check className="ml-auto h-4 w-4 text-brand" aria-hidden="true" />}
   </DropdownMenuPrimitive.Item>
 ));
 DropdownMenuItem.displayName = DropdownMenuPrimitive.Item.displayName;

@@ -14,25 +14,25 @@ export function Footer() {
               <span>Engenox</span>
             </Link>
             <p className="text-body-sm text-text-muted">
-              AI Visibility Operating System. Perceive → Diagnose → Propose → Measure.
+              AI Brand Presence &amp; Verified Fixes (Atlas). Perceive → Diagnose → Propose → Measure.
             </p>
           </div>
           <nav aria-label="Product">
             <h4 className="font-semibold text-text mb-4">Product</h4>
             <ul className="space-y-2 text-body-sm text-text-muted">
-              <li><Link href="/features" className="hover:text-text transition-colors">Features</Link></li>
-              <li><Link href="/pricing" className="hover:text-text transition-colors">Pricing</Link></li>
+              <li><Link href="/#features" className="hover:text-text transition-colors">Features</Link></li>
+              <li><Link href="/#pricing" className="hover:text-text transition-colors">Pricing (Starter $129/mo)</Link></li>
               <li><Link href="/docs" className="hover:text-text transition-colors">Documentation</Link></li>
-              <li><Link href="/changelog" className="hover:text-text transition-colors">Changelog</Link></li>
+              <li><Link href="/#surfaces" className="hover:text-text transition-colors">AI Surfaces</Link></li>
             </ul>
           </nav>
-          <nav aria-label="Company">
-            <h4 className="font-semibold text-text mb-4">Company</h4>
+          <nav aria-label="Workspace">
+            <h4 className="font-semibold text-text mb-4">Workspace</h4>
             <ul className="space-y-2 text-body-sm text-text-muted">
-              <li><Link href="/about" className="hover:text-text transition-colors">About</Link></li>
-              <li><Link href="/blog" className="hover:text-text transition-colors">Blog</Link></li>
-              <li><Link href="/careers" className="hover:text-text transition-colors">Careers</Link></li>
-              <li><Link href="/contact" className="hover:text-text transition-colors">Contact</Link></li>
+              <li><Link href="/login" className="hover:text-text transition-colors">Sign In</Link></li>
+              <li><Link href="/onboarding" className="hover:text-text transition-colors">Onboarding</Link></li>
+              <li><Link href="/dashboard" className="hover:text-text transition-colors">Dashboard</Link></li>
+              <li><Link href="/#candor" className="hover:text-text transition-colors">Candor Floor</Link></li>
             </ul>
           </nav>
           <nav aria-label="Legal">
@@ -41,7 +41,6 @@ export function Footer() {
               <li><Link href="/privacy" className="hover:text-text transition-colors">Privacy</Link></li>
               <li><Link href="/terms" className="hover:text-text transition-colors">Terms</Link></li>
               <li><Link href="/security" className="hover:text-text transition-colors">Security</Link></li>
-              <li><Link href="/cookies" className="hover:text-text transition-colors">Cookies</Link></li>
             </ul>
           </nav>
         </div>

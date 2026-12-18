@@ -6,16 +6,16 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 export const metadata: Metadata = {
-  title: 'Engenox — AI Visibility Operating System',
-  description: 'Perceive, diagnose, and intervene on your brand\'s AI presence across ChatGPT, Perplexity, Gemini, Grok, and Claude.',
-  keywords: ['AI visibility', 'AI search optimization', 'brand monitoring', 'LLM monitoring', 'AI presence'],
+  title: 'Engenox — AI Brand Presence & Verified Fixes (Atlas)',
+  description: 'See what AI says about your brand across ChatGPT, Perplexity, Gemini, Grok, and Claude, and ship verified GitHub PR fixes.',
+  keywords: ['AI brand presence', 'AI search optimization', 'brand monitoring', 'LLM monitoring', 'schema.org JSON-LD'],
   authors: [{ name: 'Engenox' }],
   creator: 'Engenox',
   publisher: 'Engenox',
   robots: 'index, follow',
   openGraph: {
-    title: 'Engenox — AI Visibility Operating System',
-    description: 'Perceive, diagnose, and intervene on your brand\'s AI presence.',
+    title: 'Engenox — AI Brand Presence & Verified Fixes (Atlas)',
+    description: 'See what AI says about your brand across major answer engines and ship verified fixes.',
     type: 'website',
     url: 'https://engenox.com',
     siteName: 'Engenox',
@@ -24,14 +24,14 @@ export const metadata: Metadata = {
         url: '/og-default.png',
         width: 1200,
         height: 630,
-        alt: 'Engenox — AI Visibility Operating System',
+        alt: 'Engenox — AI Brand Presence & Verified Fixes',
       },
     ],
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Engenox — AI Visibility Operating System',
-    description: 'Perceive, diagnose, and intervene on your brand\'s AI presence.',
+    title: 'Engenox — AI Brand Presence & Verified Fixes (Atlas)',
+    description: 'See what AI says about your brand across major answer engines and ship verified fixes.',
     images: ['/og-default.png'],
     creator: '@engenox',
   },
@@ -44,11 +44,11 @@ export const metadata: Metadata = {
 };
 
 const surfaces = [
-  { name: 'ChatGPT', icon: '💬', color: 'text-surface-chatgpt', description: 'OpenAI\'s conversational AI' },
-  { name: 'Perplexity', icon: '🔍', color: 'text-surface-perplexity', description: 'Answer engine with citations' },
-  { name: 'Gemini', icon: '✨', color: 'text-surface-gemini', description: 'Google\'s multimodal AI' },
-  { name: 'Grok', icon: '⚡', color: 'text-surface-grok', description: 'xAI\'s real-time AI' },
-  { name: 'Claude', icon: '📘', color: 'text-surface-claude', description: 'Anthropic\'s constitutional AI' },
+  { name: 'ChatGPT', icon: '💬', color: 'text-surface-chatgpt', description: 'OpenAI conversational search & brand recall', checkLabel: 'Tracks entity mentions & product accuracy' },
+  { name: 'Perplexity', icon: '🔍', color: 'text-surface-perplexity', description: 'Answer engine with live web citations', checkLabel: 'Audits cited domains & missing facts' },
+  { name: 'Gemini', icon: '✨', color: 'text-surface-gemini', description: 'Google multimodal & Knowledge Graph answers', checkLabel: 'Verifies brand identity & schema alignment' },
+  { name: 'Grok', icon: '⚡', color: 'text-surface-grok', description: 'xAI real-time conversational responses', checkLabel: 'Monitors positioning vs. tracked rivals' },
+  { name: 'Claude', icon: '📘', color: 'text-surface-claude', description: 'Anthropic reasoning & category comparisons', checkLabel: 'Flags misrepresentations & omission gaps' },
 ];
 
 const features = [
@@ -74,7 +74,7 @@ const features = [
   },
   {
     title: 'Autonomy Dial',
-    description: 'Four-tier control: Observe → Propose → Approve → Execute. Three-axis ledger (Safety, Consent, Evidence) gates escalation.',
+    description: 'Four-tier control: Off → Co-pilot → Auto-pilot with review (locked) → Full auto-pilot (locked). Three-axis ledger gates escalation.',
     icon: '🎛️',
   },
   {
@@ -86,11 +86,11 @@ const features = [
 
 const navItems = [
   { href: '#features', label: 'Features' },
-  { href: '/pricing', label: 'Pricing' },
+  { href: '#pricing', label: 'Pricing' },
   { href: '/docs', label: 'Documentation' },
-  { href: '/about', label: 'About' },
+  { href: '#surfaces', label: 'Surfaces' },
   { href: '/login', label: 'Login', variant: 'ghost' },
-  { href: '/signup', label: 'Start Free', variant: 'primary' },
+  { href: '/onboarding', label: 'Get Started — $129/mo', variant: 'primary' },
 ];
 
 export default function HomePage() {
@@ -124,10 +124,10 @@ export default function HomePage() {
                 Login
               </Link>
               <Link
-                href="/signup"
-                className="px-4 py-2 text-sm font-medium bg-brand text-background rounded-lg hover:bg-brand-hover transition-colors"
+                href="/onboarding"
+                className="px-4 py-2 text-sm font-medium bg-brand text-white rounded-lg hover:bg-brand-hover transition-colors"
               >
-                Start Free
+                Get Started — $129/mo
               </Link>
             </div>
           </div>
@@ -145,19 +145,19 @@ export default function HomePage() {
                 id="hero-heading"
                 className="text-display-xl font-bold text-text tracking-tight prose-max"
               >
-                AI Visibility Operating System
+                See What AI Says About Your Brand. Fix It With Verified PRs.
               </h1>
               <p className="text-body-lg text-text-muted max-w-2xl mx-auto prose-max">
-                Perceive what AI systems say about your brand. Diagnose conflicts with evidence.
-                Propose interventions with candor. Measure causal uplift. The closed loop from
-                perception → intervention → outcome.
+                Engenox Atlas perceives how AI systems represent your brand, diagnoses brand-truth
+                conflicts with evidence, drafts reviewable GitHub PRs in Co-pilot mode, and measures
+                causal mention-rate lift with conformal confidence intervals.
               </p>
               <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
                 <Link
-                  href="/signup"
-                  className="w-full sm:w-auto px-8 py-3 text-base font-medium bg-brand text-background rounded-lg hover:bg-brand-hover transition-colors"
+                  href="/onboarding"
+                  className="w-full sm:w-auto px-8 py-3 text-base font-medium bg-brand text-white rounded-lg hover:bg-brand-hover transition-colors"
                 >
-                  Start Free — 14 Day Trial
+                  Get Started — Starter $129/mo
                 </Link>
                 <Link
                   href="/docs"
@@ -167,13 +167,14 @@ export default function HomePage() {
                 </Link>
               </div>
               <p className="text-body-sm text-text-muted">
-                No credit card required. SOC 2 Type II. Self-managed Postgres + AGE option.
+                Starter plan $129/mo · Co-pilot PRs (you merge in GitHub) · Conformal CIs on every lift metric.
               </p>
             </div>
           </div>
         </section>
 
         <section
+          id="surfaces"
           className="py-20 px-4 sm:px-6 lg:px-8 bg-surface-muted/50"
           aria-labelledby="surfaces-heading"
         >
@@ -199,7 +200,7 @@ export default function HomePage() {
                   </div>
                   <p className="text-body-sm text-text-muted">{surface.description}</p>
                   <span className={`inline-block mt-4 text-body-xs font-medium ${surface.color}`}>
-                    Surface-specific accent
+                    {surface.checkLabel}
                   </span>
                 </article>
               ))}
@@ -215,10 +216,10 @@ export default function HomePage() {
           <div className="mx-auto max-w-7xl">
             <header className="text-center space-y-4 mb-16">
               <h2 id="features-heading" className="text-heading-xl font-bold text-text">
-                Built for the Intelligence Stack
+                Built for Verifiable AI Presence
               </h2>
               <p className="text-body-lg text-text-muted max-w-2xl mx-auto">
-                Not a dashboard. An operating system for AI visibility.
+                Not vanity scores. A closed loop with cross-family critique, deterministic safety gates, and conformal CIs.
               </p>
             </header>
             <dl className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
@@ -239,6 +240,7 @@ export default function HomePage() {
         </section>
 
         <section
+          id="architecture"
           className="py-20 px-4 sm:px-6 lg:px-8 bg-surface-muted/50"
           aria-labelledby="architecture-heading"
         >
@@ -308,6 +310,7 @@ export default function HomePage() {
         </section>
 
         <section
+          id="candor"
           className="py-20 px-4 sm:px-6 lg:px-8"
           aria-labelledby="candor-heading"
         >
@@ -347,30 +350,54 @@ export default function HomePage() {
         </section>
 
         <section
+          id="pricing"
           className="py-20 px-4 sm:px-6 lg:px-8 bg-surface-muted/50"
-          aria-labelledby="cta-heading"
+          aria-labelledby="pricing-heading"
         >
           <div className="mx-auto max-w-3xl text-center">
-            <h2 id="cta-heading" className="text-heading-xl font-bold text-text mb-6">
-              Ready to See What AI Knows?
-            </h2>
-            <p className="text-body-lg text-text-muted mb-8">
-              Connect your brand, define buyer queries, run your first AtlasCycle. 14-day trial.
-              No credit card. Cancel anytime.
-            </p>
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
-              <Link
-                href="/signup"
-                className="w-full sm:w-auto px-8 py-3 text-base font-medium bg-brand text-background rounded-lg hover:bg-brand-hover transition-colors"
-              >
-                Start Free Trial
-              </Link>
-              <Link
-                href="/demo"
-                className="w-full sm:w-auto px-8 py-3 text-base font-medium border border-border text-text rounded-lg hover:bg-surface-muted transition-colors"
-              >
-                Book a Demo
-              </Link>
+            <header className="space-y-3 mb-10">
+              <h2 id="pricing-heading" className="text-heading-xl font-bold text-text">
+                Simple MVP Pricing
+              </h2>
+              <p className="text-body-lg text-text-muted">
+                Every workspace runs the full closed loop with strict Candor guarantees.
+              </p>
+            </header>
+            <div className="p-8 bg-surface-raised border border-border rounded-xl text-left space-y-6">
+              <div className="flex flex-wrap items-baseline justify-between gap-4 border-b border-border pb-6">
+                <div>
+                  <h3 className="text-heading-lg font-bold text-text">Starter</h3>
+                  <p className="text-body-sm text-text-muted mt-1">
+                    Full Atlas loop for 1 brand · optional concierge setup available
+                  </p>
+                </div>
+                <div className="text-right">
+                  <span className="text-display-sm font-bold text-text">$129</span>
+                  <span className="text-body-sm text-text-muted">/month</span>
+                </div>
+              </div>
+              <ul className="grid sm:grid-cols-2 gap-3 text-body-sm text-text-muted">
+                <li>• 5 AI surfaces monitored continuously</li>
+                <li>• 50 canonical buyer queries + 3 tracked competitors</li>
+                <li>• Co-pilot GitHub PRs (human-reviewed &amp; merged)</li>
+                <li>• Candor Report with 90% conformal CIs &amp; contrarian caveats</li>
+                <li>• Zero-LLM deterministic Action gates + Ed25519 manifest</li>
+                <li>• Bi-temporal Knowledge Graph brand truth spine</li>
+              </ul>
+              <div className="pt-2 flex flex-col sm:flex-row items-center gap-4">
+                <Link
+                  href="/onboarding"
+                  className="w-full sm:w-auto px-8 py-3 text-center text-base font-medium bg-brand text-white rounded-lg hover:bg-brand-hover transition-colors"
+                >
+                  Get Started — $129/mo
+                </Link>
+                <Link
+                  href="/dashboard"
+                  className="w-full sm:w-auto px-8 py-3 text-center text-base font-medium border border-border text-text rounded-lg hover:bg-surface-muted transition-colors"
+                >
+                  Open Live Dashboard
+                </Link>
+              </div>
             </div>
           </div>
         </section>

@@ -1,6 +1,10 @@
 """Estimators package."""
 
-from engenox.measurement.estimators.conformal import ConformalInterval, apply_conformal_correction
+from engenox.measurement.estimators.conformal import (
+    ConformalInterval,
+    apply_conformal_correction,
+    split_conformal_interval,
+)
 from engenox.measurement.estimators.dml import DMLResult, DMLStatus, estimate_dml
 from engenox.measurement.estimators.foreign_change import (
     CusumState,

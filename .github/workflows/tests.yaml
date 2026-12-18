@@ -29,7 +29,25 @@ permissions:
 jobs:
   tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: engenox
+          POSTGRES_PASSWORD: engenox_ci_password
+          POSTGRES_DB: engenox_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U engenox -d engenox_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      DATABASE_URL: postgres://engenox:engenox_ci_password@localhost:5432/engenox_test?sslmode=disable
+      JWT_SECRET: ci-dev-jwt-secret
+      WORKOS_API_KEY: mock
     steps:
       - uses: actions/checkout@v4
         with:
@@ -65,64 +83,38 @@ jobs:
       - name: "control-plane service tests (M3-thin — AtlasCycle workflow + activities)"
         run: pnpm --filter @engenox/control-plane test
 
-      - name: "contracts surface tests (Go — go test ./... on generated/go)"
-        working-directory: pkg/contracts
-        run: go test ./...
-
-      - name: "libs/kg RLS canary-row + introspection gate (T15 — the tenant-isolation moat)"
-        if: env.DATABASE_URL != ''
+      - name: "contracts & kg Go tests (go test ./...)"
         run: |
+          (cd pkg/contracts && go test ./...)
+          (cd libs/kg/go && go test ./...)
+
+      - name: "libs/kg RLS migrations + canary-row + introspection gate (T15 — the tenant-isolation moat)"
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f libs/kg/migrations/atlas/0001_initial_schema.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f libs/kg/migrations/atlas/0002_rls_and_cio_corpus.sql
           cd libs/kg
           uv sync --extra dev
           uv run pytest test/rls_canary_test.py test/rls_introspection.py -xvs
-
-      # T15's RLS canary + the introspection gate are now LIVE in CI — they run against
-      # the M1 cell / testcontainer. The M0-thin deferral in the earlier draft is lifted.
-      # When libs/kg/test/ lands against the product's Atlas-migrated schema, these gates
-      # are the RLS moat the Security reviewer demands.
 
       - name: "measurement service tests (M4-thin — SCM + DML + foreign change + WORM)"
         run: |
           cd services/measurement
           uv sync --extra dev
           uv run pytest src/engenox/measurement/__tests__/ -xvs
+          uv run pytest __tests__/ -xvs
 
-      - name: "perception service tests (M5-thin — probe fleet + connectors + consent + refresh)"
+      - name: "perception & action Go service tests (M5-thin — probe fleet + action dial + idempotency)"
         run: |
-          mise exec -- go test ./internal/probe/... ./internal/connector/... ./internal/consent/... ./internal/refresh/...
-        working-directory: services/perception
+          (cd services/perception && mise exec -- go test ./...)
+          (cd services/action && mise exec -- go test ./...)
 
-      - name: "web app build + typecheck + lint (M6-thin — Next.js 16, ConnectRPC, design-system)"
+      - name: "design-system strict typecheck + build"
         run: |
-          pnpm --filter web build
-          pnpm --filter web typecheck
-          pnpm --filter web lint
+          pnpm --filter @engenox/design-system exec tsc --noEmit
+          pnpm --filter @engenox/design-system build
 
-  e2e:
-    name: E2E Journey (<10min)
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    needs: tests
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
-
-      - name: toolchain (mise)
-        uses: jdx/mise-action@v2
-
-      - name: install deps
-        run: pnpm install --frozen-lockfile
-
-      - name: install Playwright browsers
-        run: pnpm --filter @engenox/e2e install:browsers
-
-      - name: run E2E journey test
-        env:
-          E2E_BASE_URL: http://localhost:3000
+      - name: "web app typecheck + unit tests + build (M6-thin — Next.js 16, design-system)"
         run: |
-          pnpm --filter web dev &
-          WEB_PID=$!
-          sleep 10
-          pnpm --filter @engenox/e2e test:ci
-          kill $WEB_PID
+          pnpm --filter @engenox/web exec tsc --noEmit
+          pnpm --filter @engenox/web test
+          pnpm --filter @engenox/web build

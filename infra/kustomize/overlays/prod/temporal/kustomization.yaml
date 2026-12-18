@@ -1,0 +1,14 @@
+# infra/kustomize/overlays/prod/temporal/kustomization.yaml
+# Production Temporal worker overlay for Argo CD engenox-prod-temporal
+
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: temporal
+
+resources:
+  - ../../../base/temporal.yaml
+
+commonLabels:
+  app.kubernetes.io/part-of: engenox
+  environment: prod

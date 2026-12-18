@@ -14,19 +14,30 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from engenox.measurement.api.routes import router as api_router
+from engenox.measurement.api.routes import (
+    clear_local_caches_for_postgres,
+    router as api_router,
+)
+from engenox.measurement.corpus.writer import (
+    close_db_pool,
+    get_active_db_pool,
+    init_optional_db_pool,
+    initialize_schema,
+)
 
 # ---- Lifespan -
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    # Startup
-    # Initialize DB pool (optional for M4-thin — allow running without DB)
-    # await get_db_pool()
-    yield
-    # Shutdown
-    # await close_db_pool()
+    pool = await init_optional_db_pool()
+    if pool is not None:
+        await initialize_schema(pool)
+        clear_local_caches_for_postgres()
+    try:
+        yield
+    finally:
+        await close_db_pool()
 
 
 # ---- App ----
@@ -39,6 +50,22 @@ app = FastAPI(
 )
 
 app.include_router(api_router)
+
+
+@app.get("/health")
+async def root_health() -> dict[str, object]:
+    return {
+        "status": "ok",
+        "service": "measurement",
+        "storage": "postgres" if get_active_db_pool() is not None else "local-disk",
+        "estimators": ["scm", "dml", "split-conformal", "ewma-cusum"],
+        "ed25519_ready": True,
+    }
+
+
+@app.get("/ready")
+async def root_ready() -> dict[str, str]:
+    return {"status": "ok", "service": "measurement"}
 
 
 if __name__ == "__main__":

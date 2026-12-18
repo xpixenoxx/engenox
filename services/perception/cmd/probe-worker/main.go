@@ -72,7 +72,7 @@ func main() {
 		MaxConcurrency:  *concurrency,
 		ProbeTimeout:    *timeout,
 		Cooldown:        *cooldown,
-		GatewayAddr:     *measurement,
+		GatewayAddr:     *gatewayAddr,
 	}
 	scheduler := probe.NewProbeScheduler(cfg, workers, kgStore, *measurement)
 
@@ -244,7 +244,7 @@ func surfaceFromString(s string) entityv1.Surface {
 		return entityv1.Surface_SURFACE_PERPLEXITY
 	case "gemini":
 		return entityv1.Surface_SURFACE_GEMINI
-	case "groq":
+	case "grok":
 		return entityv1.Surface_SURFACE_GROK
 	case "claude":
 		return entityv1.Surface_SURFACE_CLAUDE

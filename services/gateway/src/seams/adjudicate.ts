@@ -17,7 +17,7 @@ import {
   SeamStatus
 } from "@engenox/contracts/service/v1/gateway";
 import type { AdjudicateResponse } from "@engenox/contracts/service/v1/gateway";
-import { type CallInput, type CallOutput, type LiteLLMClient, type ModelSpec, SEAM_MODEL_SPECS } from "../client/litellm.js";
+import { type CallInput, type LiteLLMClient, type ModelSpec, SEAM_MODEL_SPECS } from "../client/litellm.js";
 import { type TokenBudgetStore, budgetGate } from "../middleware/tokenBudget.js";
 
 export interface AdjudicateDeps {
@@ -25,7 +25,66 @@ export interface AdjudicateDeps {
   budget: TokenBudgetStore;
 }
 
-const spec: ModelSpec = SEAM_MODEL_SPECS.adjudicate ?? { modelId: "unknown", family: ModelFamily.UNSPECIFIED, promptVersion: "unknown" };
+const defaultSpec: ModelSpec = SEAM_MODEL_SPECS.adjudicate ?? {
+  modelId: "unknown",
+  family: ModelFamily.UNSPECIFIED,
+  promptVersion: "unknown",
+  seam: "adjudicate"
+};
+
+function getActiveSpec(llm: LiteLLMClient): ModelSpec {
+  const maybeGetter = (llm as unknown as { getSeamSpec?: (s: "adjudicate") => ModelSpec }).getSeamSpec;
+  if (typeof maybeGetter === "function") {
+    return maybeGetter.call(llm, "adjudicate");
+  }
+  return defaultSpec;
+}
+
+const CONFLICT_TYPE_NAME_MAP: Record<string, ConflictType> = {
+  STALE: ConflictType.STALE,
+  CONFLICT_TYPE_STALE: ConflictType.STALE,
+  WRONG: ConflictType.WRONG,
+  CONFLICT_TYPE_WRONG: ConflictType.WRONG,
+  MISSING: ConflictType.MISSING,
+  CONFLICT_TYPE_MISSING: ConflictType.MISSING,
+  AMBIGUOUS: ConflictType.AMBIGUOUS,
+  CONFLICT_TYPE_AMBIGUOUS: ConflictType.AMBIGUOUS,
+  COMPETITOR_DISTORTION: ConflictType.COMPETITOR_DISTORTION,
+  CONFLICT_TYPE_COMPETITOR_DISTORTION: ConflictType.COMPETITOR_DISTORTION
+};
+
+function formatConflictTypeLabel(ct: ConflictType): string {
+  switch (ct) {
+    case ConflictType.STALE:
+      return `${ct} = STALE (prior/outdated fact)`;
+    case ConflictType.WRONG:
+      return `${ct} = WRONG (contradicts brand truth)`;
+    case ConflictType.MISSING:
+      return `${ct} = MISSING (omitted brand or missing schema/citation)`;
+    case ConflictType.AMBIGUOUS:
+      return `${ct} = AMBIGUOUS (namesake/category confusion)`;
+    case ConflictType.COMPETITOR_DISTORTION:
+      return `${ct} = COMPETITOR_DISTORTION (competitor attributed or ranked instead)`;
+    default:
+      return `${ct} = UNSPECIFIED`;
+  }
+}
+
+export function parseConflictType(raw: unknown): ConflictType | null {
+  if (typeof raw === "number" && Number.isInteger(raw)) {
+    return raw >= 1 && raw <= 5 ? (raw as ConflictType) : null;
+  }
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (/^\d+$/.test(trimmed)) {
+      const n = Number(trimmed);
+      return n >= 1 && n <= 5 ? (n as ConflictType) : null;
+    }
+    const upper = trimmed.toUpperCase();
+    return CONFLICT_TYPE_NAME_MAP[upper] ?? null;
+  }
+  return null;
+}
 
 function createSeamMeta(params: {
   status: SeamStatus;
@@ -85,68 +144,75 @@ export async function runAdjudicate(
   deps: AdjudicateDeps,
   request: AdjudicateRequest
 ): Promise<AdjudicateResponse> {
+  const spec = getActiveSpec(deps.llm);
   const estimate = 1024;
   const gate = await budgetGate(deps.budget, request.tenantId, estimate);
   if (!gate.ok) {
     return fallbackAdjudicate(request, request.idempotencyKey, spec.modelId, spec.family, spec.promptVersion, 0);
   }
 
-  const prompt = `You adjudicate a knowledge conflict. Choose ONE conflict type from the candidates.
+  const prompt = `You adjudicate a knowledge conflict. Choose ONE conflict type from the allowed candidates below.
 
 CANDIDATE CONFLICT TYPES:
-${request.candidateTypes.map((ct, i) => `${i + 1}. ${ct}`).join("\n")}
+${request.candidateTypes.map((ct) => `- ${formatConflictTypeLabel(ct)}`).join("\n")}
 
 BRAND-TRUTH NODE: ${request.brandTruthNodeId}
 SURFACE ASSERTION: ${request.surfaceAssertionId}
 
 Output ONLY valid JSON:
 {
-  "conflict_type": <chosen enum value>,
+  "conflict_type": <integer code from candidate list above>,
   "severity": <0.0 to 1.0>,
-  "explainer": "<one paragraph>"
+  "explainer": "<one concise paragraph explaining why the brand signal disagrees with brand truth>"
 }`;
 
-  let output: CallOutput | null = null;
-
-  for (let attempt = 0; attempt <= 2; attempt++) {
-    const callInput: CallInput = {
-      systemPrompt: "You adjudicate conflicts. Output ONLY valid JSON matching the schema.",
-      userPrompt: prompt,
-      maxTokens: 1024,
-      temperature: 0.0,
-      traceId: request.idempotencyKey
-    };
-    const result = await deps.llm.call(callInput, spec);
-    if (result.isOk()) {
-      output = result.value;
-      break;
-    }
-    if (attempt === 2) {
-      return fallbackAdjudicate(request, request.idempotencyKey, spec.modelId, spec.family, spec.promptVersion, 0);
-    }
-  }
-
-  if (!output) {
+  // Single bounded call (LiteLLMClient.call handles bounded retries internally)
+  const callInput: CallInput = {
+    systemPrompt: "You adjudicate conflicts. Output ONLY valid JSON matching the schema.",
+    userPrompt: prompt,
+    maxTokens: 1024,
+    temperature: 0.0,
+    traceId: request.idempotencyKey
+  };
+  const result = await deps.llm.call(callInput, spec);
+  if (result.isErr()) {
     return fallbackAdjudicate(request, request.idempotencyKey, spec.modelId, spec.family, spec.promptVersion, 0);
   }
+  const output = result.value;
 
   try {
     const parsed = JSON.parse(output.content) as {
-      conflict_type: ConflictType;
-      severity: number;
-      explainer: string;
+      conflict_type?: unknown;
+      conflictType?: unknown;
+      severity?: unknown;
+      explainer?: unknown;
     };
 
-    if (!request.candidateTypes.includes(parsed.conflict_type)) {
-      return fallbackAdjudicate(request, request.idempotencyKey, spec.modelId, spec.family, spec.promptVersion, output.usage.totalTokens);
+    const resolvedType = parseConflictType(parsed.conflict_type ?? parsed.conflictType);
+    if (resolvedType === null || !request.candidateTypes.includes(resolvedType)) {
+      return fallbackAdjudicate(
+        request,
+        request.idempotencyKey,
+        spec.modelId,
+        spec.family,
+        spec.promptVersion,
+        output.usage.totalTokens
+      );
     }
+
+    const rawSeverity = typeof parsed.severity === "number" && Number.isFinite(parsed.severity)
+      ? parsed.severity
+      : 0.5;
 
     await deps.budget.consume(request.tenantId, output.usage.totalTokens);
 
     return create(AdjudicateResponseSchema, {
-      conflictType: parsed.conflict_type,
-      severity: Math.max(0, Math.min(1, parsed.severity)),
-      explainer: parsed.explainer ?? "No explainer provided.",
+      conflictType: resolvedType,
+      severity: Math.max(0, Math.min(1, rawSeverity)),
+      explainer:
+        typeof parsed.explainer === "string" && parsed.explainer.trim().length > 0
+          ? parsed.explainer.trim()
+          : "No explainer provided.",
       meta: createSeamMeta({
         status: SeamStatus.OK,
         modelId: spec.modelId,
@@ -159,6 +225,13 @@ Output ONLY valid JSON:
       })
     });
   } catch {
-    return fallbackAdjudicate(request, request.idempotencyKey, spec.modelId, spec.family, spec.promptVersion, output.usage.totalTokens);
+    return fallbackAdjudicate(
+      request,
+      request.idempotencyKey,
+      spec.modelId,
+      spec.family,
+      spec.promptVersion,
+      output.usage.totalTokens
+    );
   }
 }

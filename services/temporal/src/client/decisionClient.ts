@@ -14,7 +14,7 @@ import type { ProposeInterventionsResponse, ProposedIntervention } from "@engeno
 import type { BrandCard } from "@engenox/contracts/entity/v1/brand";
 import { BrandCardSchema } from "@engenox/contracts/entity/v1/brand";
 
-const DECISION_URL = process.env.DECISION_URL ?? "http://localhost:9091";
+const DECISION_URL = process.env.DECISION_URL ?? "http://localhost:8082";
 
 const transport = createConnectTransport({
   baseUrl: DECISION_URL,
@@ -40,30 +40,36 @@ export async function proposeInterventions(input: ProposeInterventionsInput): Pr
   try {
     // Convert plain JSON back to protobuf message for gRPC call
     const brandCardProto = fromJson(BrandCardSchema, input.brandCard);
-    const response = await decisionClient.proposeInterventions({
-      tenantId: input.tenantId,
-      conflictIds: input.conflictIds,
-      brandCard: brandCardProto,
-      idempotencyKey: input.idempotencyKey,
-    });
+    const response = await decisionClient.proposeInterventions(
+      {
+        tenantId: input.tenantId,
+        conflictIds: input.conflictIds,
+        brandCard: brandCardProto,
+        idempotencyKey: input.idempotencyKey,
+      },
+      { headers: { "x-tenant-id": input.tenantId } },
+    );
     return {
       interventions: response.interventions as any,
       traceId: response.traceId,
     };
   } catch (error) {
-    console.warn(`[${input.idempotencyKey}] Decision service unavailable, using fallback:`, error);
-    // M3-thin fallback: return synthetic intervention that passes critique
-    return {
-      interventions: [{
-        conflictId: input.conflictIds[0] ?? "default-conflict",
-        interventionType: 1, // CONTENT_UPDATE
-        params: { case: "contentUpdateParams", value: { targetSelector: "h1", suggestedHtml: "Fallback title" } },
-        critiquePassed: true,
-        dialSetting: 1, // PROPOSE
-        idempotencyKey: input.idempotencyKey,
-      } as unknown as ProposedIntervention],
-      traceId: `fallback-${input.idempotencyKey}`,
-    };
+    if (process.env.TEMPORAL_ALLOW_FALLBACK === "true") {
+      console.warn(`[${input.idempotencyKey}] Decision service unavailable, using fallback:`, error);
+      // M3-thin fallback: return synthetic intervention that passes critique
+      return {
+        interventions: [{
+          conflictId: input.conflictIds[0] ?? "default-conflict",
+          interventionType: 1, // CONTENT_UPDATE
+          params: { case: "contentUpdateParams", value: { targetSelector: "h1", suggestedHtml: "Fallback title" } },
+          critiquePassed: true,
+          dialSetting: 1, // PROPOSE
+          idempotencyKey: input.idempotencyKey,
+        } as unknown as ProposedIntervention],
+        traceId: `fallback-${input.idempotencyKey}`,
+      };
+    }
+    throw error;
   }
 }
 
@@ -74,13 +80,19 @@ export interface GetDecisionTraceInput {
 
 export async function getDecisionTrace(input: GetDecisionTraceInput): Promise<{ interventions: ProposedIntervention[] }> {
   try {
-    const response = await decisionClient.getDecisionTrace({
-      tenantId: input.tenantId,
-      traceId: input.traceId,
-    });
+    const response = await decisionClient.getDecisionTrace(
+      {
+        tenantId: input.tenantId,
+        traceId: input.traceId,
+      },
+      { headers: { "x-tenant-id": input.tenantId } },
+    );
     return { interventions: response.interventions as any };
   } catch (error) {
-    console.warn(`[${input.traceId}] Decision service unavailable, using fallback:`, error);
-    return { interventions: [] };
+    if (process.env.TEMPORAL_ALLOW_FALLBACK === "true") {
+      console.warn(`[${input.traceId}] Decision service unavailable, using fallback:`, error);
+      return { interventions: [] };
+    }
+    throw error;
   }
 }

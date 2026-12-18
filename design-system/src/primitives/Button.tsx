@@ -7,10 +7,12 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { clsx } from 'clsx';
 
 const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-2 font-medium transition-colors duration-fast',
-  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus focus-visible:ring-offset-2',
-  'disabled:pointer-events-none disabled:opacity-50 disabled:aria-disabled',
-  'active:scale-[0.98]',
+  [
+    'inline-flex items-center justify-center gap-2 font-medium transition-colors duration-fast',
+    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus focus-visible:ring-offset-2',
+    'disabled:pointer-events-none disabled:opacity-50 disabled:aria-disabled',
+    'active:scale-[0.98]',
+  ],
   {
     variants: {
       variant: {
@@ -20,6 +22,7 @@ const buttonVariants = cva(
         danger: 'bg-critical text-text-inverse hover:bg-critical/90 border border-transparent',
       },
       size: {
+        xs: 'h-7 px-2 text-body-xs rounded-sm',
         sm: 'h-8 px-3 text-body-sm rounded-sm',
         md: 'h-10 px-4 text-body-md rounded-md',
         lg: 'h-12 px-6 text-body-lg rounded-lg',
@@ -37,7 +40,7 @@ type ButtonSizes = VariantProps<typeof buttonVariants>['size'];
 
 export interface ButtonProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement>,
-    Pick<VariantProps<typeof buttonVariants>, 'variant' | 'size'> {
+    VariantProps<typeof buttonVariants> {
   asChild?: boolean;
   loading?: boolean;
 }
@@ -45,22 +48,23 @@ export interface ButtonProps
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className, variant, size, asChild = false, loading = false, children, disabled, ...props }, ref) => {
     if (asChild) {
-      let validElement: React.ReactElement | null = null;
+      let validElement: React.ReactElement<{ className?: string }> | null = null;
       React.Children.forEach(children, (child) => {
         if (React.isValidElement(child)) {
-          validElement = child as React.ReactElement;
+          validElement = child as React.ReactElement<{ className?: string }>;
         }
       });
 
       if (validElement) {
-        return React.cloneElement(validElement, {
-          className: clsx(buttonVariants({ variant, size, className }), validElement.props.className),
+        const element = validElement as React.ReactElement<{ className?: string }>;
+        return React.cloneElement(element, {
+          className: clsx(buttonVariants({ variant, size, className }), element.props.className),
           ref,
           disabled: disabled || loading,
           'aria-busy': loading,
           'aria-disabled': disabled || loading,
-          ...props
-        } as any);
+          ...props,
+        } as Record<string, unknown>);
       }
       return <>{children}</>;
     }

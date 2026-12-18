@@ -4,6 +4,7 @@
 'use client';
 
 import { Toaster } from '@/components/ui/toaster';
+import { TooltipProvider } from '@engenox/design-system/primitives';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
 import { ThemeProvider as NextThemesProvider } from 'next-themes';
@@ -28,15 +29,24 @@ export function Providers({ children }: ProvidersProps) {
       })
   );
 
+  const ThemeProvider = NextThemesProvider as unknown as React.ComponentType<
+    React.PropsWithChildren<{
+      attribute?: string;
+      defaultTheme?: string;
+      enableSystem?: boolean;
+    }>
+  >;
+  const SafeTooltipProvider = TooltipProvider as unknown as React.ComponentType<React.PropsWithChildren>;
+
   return (
     <QueryClientProvider client={queryClient}>
-      <NextThemesProvider attribute="class" defaultTheme="system" enableSystem>
-        <>
+      <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
+        <SafeTooltipProvider>
           {children}
           <Toaster />
           <ReactQueryDevtools initialIsOpen={false} />
-        </>
-      </NextThemesProvider>
+        </SafeTooltipProvider>
+      </ThemeProvider>
     </QueryClientProvider>
   );
 }

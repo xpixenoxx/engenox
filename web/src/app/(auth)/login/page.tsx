@@ -19,7 +19,7 @@ export default function LoginPage() {
             </svg>
             Engenox
           </a>
-          <p className="text-body-sm text-text-muted mt-2">AI Visibility Operating System</p>
+          <p className="text-body-sm text-text-muted mt-2">AI Brand Presence &amp; Verified Fixes (Atlas)</p>
         </div>
 
         {/* Sign in card */}
@@ -58,8 +58,8 @@ export default function LoginPage() {
           {/* Demo / Trial link */}
           <div className="mt-8 pt-8 border-t border-border">
             <p className="text-body-xs text-text-muted text-center mb-4">
-              Don't have an account?{' '}
-              <a href="/onboarding" className="text-brand hover:underline font-medium">Start your trial</a>
+              Don&apos;t have a workspace?{' '}
+              <a href="/onboarding" className="text-brand hover:underline font-medium">Set up Starter ($129/mo)</a>
             </p>
             <p className="text-body-xs text-text-muted text-center">
               By continuing, you agree to our{' '}

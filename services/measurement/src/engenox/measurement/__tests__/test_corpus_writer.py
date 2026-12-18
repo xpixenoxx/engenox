@@ -215,3 +215,78 @@ class TestCreateSignedCorpusRow:
         assert row.estimator == "dml"
         assert row.lift == 3.0
         assert row.signature is not None
+
+
+class TestSplitConformalAndPostgresRLS:
+    """Tests for real split-conformal calibration and live Postgres RLS corpus persistence."""
+
+    def test_split_conformal_interval_coverage(self) -> None:
+        from engenox.measurement.estimators.conformal import split_conformal_interval
+
+        residuals = [0.1, -0.2, 0.3, -0.4, 0.5, -0.6, 0.7, -0.8, 0.9, -1.0]
+        interval = split_conformal_interval(point_estimate=2.0, calibration_residuals=residuals, alpha=0.1)
+
+        assert interval.method == "split-conformal"
+        assert interval.n_calibration == 10
+        assert interval.lower is not None and interval.upper is not None
+        assert interval.lower < 2.0 < interval.upper
+
+    async def test_live_postgres_rls_corpus_roundtrip(self) -> None:
+        import os
+
+        import asyncpg
+
+        db_url = os.environ.get("DATABASE_URL")
+        if not db_url:
+            pytest.skip("DATABASE_URL not set")
+
+        from engenox.measurement.corpus.writer import write_corpus_row
+
+        tenant_a = "967b8f2e-5a3c-4d1e-9f8a-7c2b4e6d8f1a"
+        tenant_b = "876c9e1f-4b2d-5c3a-8e9b-6d1c3f7e8a2b"
+        key_pem = Ed25519PrivateKey.generate().private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        ).decode()
+
+        row = await create_signed_corpus_row(
+            intervention_id="sprint3-rls-roundtrip",
+            tenant_id=tenant_a,
+            estimator="scm",
+            lift=1.25,
+            lift_ci_lower=0.5,
+            lift_ci_upper=2.0,
+            status="ok",
+            integrity_tags={"estimator": "scm"},
+            signing_key_pem=key_pem,
+        )
+
+        pool = await asyncpg.create_pool(db_url, min_size=1, max_size=2)
+        inserted_id: str | None = None
+        try:
+            inserted_id = await write_corpus_row(pool, row)
+            async with pool.acquire() as conn:
+                async with conn.transaction():
+                    await conn.execute("SELECT set_config('app.tenant_id', $1, true)", tenant_a)
+                    cnt_a = await conn.fetchval(
+                        "SELECT count(*) FROM measurement.cio_corpus WHERE id = $1::uuid",
+                        inserted_id,
+                    )
+                async with conn.transaction():
+                    await conn.execute("SELECT set_config('app.tenant_id', $1, true)", tenant_b)
+                    cnt_b = await conn.fetchval(
+                        "SELECT count(*) FROM measurement.cio_corpus WHERE id = $1::uuid",
+                        inserted_id,
+                    )
+            assert cnt_a == 1
+            assert cnt_b == 0
+        finally:
+            if inserted_id is not None:
+                async with pool.acquire() as conn, conn.transaction():
+                    await conn.execute("SELECT set_config('app.tenant_id', $1, true)", tenant_a)
+                    await conn.execute(
+                        "DELETE FROM measurement.cio_corpus WHERE id = $1::uuid",
+                        inserted_id,
+                    )
+            await pool.close()

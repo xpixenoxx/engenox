@@ -13,6 +13,7 @@ package ledger
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"sync"
 	"time"
@@ -70,6 +71,7 @@ type DialLedgerEntry struct {
 type LedgerStore interface {
 	Append(ctx context.Context, entry DialLedgerEntry) error
 	LastFor(ctx context.Context, tenantID string) (*DialLedgerEntry, error)
+	ListFor(ctx context.Context, tenantID string, limit int) ([]DialLedgerEntry, error)
 }
 
 // InMemoryDialLedger is the M3-thin in-memory implementation.
@@ -106,6 +108,22 @@ func (l *InMemoryDialLedger) LastFor(ctx context.Context, tenantID string) (*Dia
 	return nil, nil // no prior decision for this tenant
 }
 
+// ListFor returns ledger entries for tenantID in newest-first order (append-only history).
+func (l *InMemoryDialLedger) ListFor(ctx context.Context, tenantID string, limit int) ([]DialLedgerEntry, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	out := make([]DialLedgerEntry, 0, limit)
+	for i := len(l.rows) - 1; i >= 0 && len(out) < limit; i-- {
+		if l.rows[i].TenantID == tenantID {
+			out = append(out, l.rows[i])
+		}
+	}
+	return out, nil
+}
+
 // ThreeAxisEvaluator evaluates whether an escalation request clears all three axes.
 // The three axes (12 §9, CLAUDE.md §8 watchdog):
 //  1. Calibration Coverage Axis — conformal prediction coverage >= threshold on the target segment
@@ -126,25 +144,39 @@ type ThreeAxisResult struct {
 	Details             string  // human-readable explanation for the ledger
 }
 
-// InMemoryThreeAxisEvaluator is the M3-thin stub evaluator.
-// In M3-thin, we assume all three axes are CLEARED for demonstration.
-// M4-thicken: real evaluation against ClickHouse corpus + ledger.
-type InMemoryThreeAxisEvaluator struct{}
+// InMemoryThreeAxisEvaluator defaults to 0/3 axes cleared in MVP (26 §6 / ADR-0007:
+// unearned escalations are denied unless all 3 axes are empirically cleared).
+type InMemoryThreeAxisEvaluator struct {
+	mu        sync.RWMutex
+	overrides map[string]ThreeAxisResult
+}
 
 func NewInMemoryThreeAxisEvaluator() *InMemoryThreeAxisEvaluator {
-	return &InMemoryThreeAxisEvaluator{}
+	return &InMemoryThreeAxisEvaluator{
+		overrides: make(map[string]ThreeAxisResult),
+	}
+}
+
+// SetTenantResult explicitly configures empirical axis results for a tenant (tests / verified runs).
+func (e *InMemoryThreeAxisEvaluator) SetTenantResult(tenantID string, result ThreeAxisResult) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.overrides[tenantID] = result
 }
 
 func (e *InMemoryThreeAxisEvaluator) Evaluate(ctx context.Context, tenantID string, blastRadius string) (ThreeAxisResult, error) {
-	// M3-thin: all three axes cleared (demonstrates the mechanism).
-	// The watchdog (CLAUDE.md §8) enforces: escalation DENIED if axesCleared < 3.
-	// This evaluator is deterministic and testable.
+	e.mu.RLock()
+	override, ok := e.overrides[tenantID]
+	e.mu.RUnlock()
+	if ok {
+		return override, nil
+	}
 	return ThreeAxisResult{
-		CalibrationCoverage: true,
-		HumanApprovalRate:   true,
-		PooledOverlap:       true,
-		AxesCleared:         3,
-		Details:             "M3-thin: all three axes assumed cleared for tenant " + tenantID + " blastRadius " + blastRadius,
+		CalibrationCoverage: false,
+		HumanApprovalRate:   false,
+		PooledOverlap:       false,
+		AxesCleared:         0,
+		Details:             fmt.Sprintf("MVP default: 0/3 axes cleared — escalation denied until all 3 axes are empirically verified (tenant=%s blastRadius=%s)", tenantID, blastRadius),
 	}, nil
 }
 
@@ -180,6 +212,15 @@ func (d *InMemoryDemoteOnAlert) RecordRegret(ctx context.Context, tenantID strin
 	d.regret[tenantID] = true
 }
 
+// AlertThreshold is the sliding-window alert count that triggers auto-demotion (CLAUDE.md: 2 alerts).
+const AlertThreshold = 2
+
+func (d *InMemoryDemoteOnAlert) Status(ctx context.Context, tenantID string) (alerts int, hasRegret bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.alerts[tenantID], d.regret[tenantID]
+}
+
 func (d *InMemoryDemoteOnAlert) ShouldDemote(ctx context.Context, tenantID string) (bool, string, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -187,9 +228,8 @@ func (d *InMemoryDemoteOnAlert) ShouldDemote(ctx context.Context, tenantID strin
 	hasRegret := d.regret[tenantID]
 
 	// M3-thin thresholds (per 12 §5: N alerts in window OR 1 regret → demote)
-	const alertThreshold = 3 // N alerts in sliding window
-	if alertCount >= alertThreshold {
-		return true, "automatic demotion: " + string(rune(alertCount)) + " alerts in window (threshold=3)", nil
+	if alertCount >= AlertThreshold {
+		return true, fmt.Sprintf("automatic demotion: %d alerts in window (threshold=%d)", alertCount, AlertThreshold), nil
 	}
 	if hasRegret {
 		return true, "automatic demotion: 1 regret event recorded", nil
@@ -224,6 +264,14 @@ func NewDialGateEvaluator(
 	}
 }
 
+// EvaluateAxes evaluates the three empirical escalation axes for a tenant without recording a transition.
+func (d *DialGateEvaluator) EvaluateAxes(ctx context.Context, tenantID, blastRadius string) (ThreeAxisResult, error) {
+	if blastRadius == "" {
+		blastRadius = "single_page"
+	}
+	return d.AxisEvaluator.Evaluate(ctx, tenantID, blastRadius)
+}
+
 // Evaluate runs the full dial gate evaluation for a request.
 // Returns the dial decision (allow/deny), the decision to record, and the ledger entry.
 func (d *DialGateEvaluator) Evaluate(ctx context.Context, req DialRequest) (DialDecision, []string, *DialLedgerEntry, error) {
@@ -232,7 +280,7 @@ func (d *DialGateEvaluator) Evaluate(ctx context.Context, req DialRequest) (Dial
 		if shouldDemote, reason, err := d.DemoteEvaluator.ShouldDemote(ctx, req.TenantID); err != nil {
 			return DialDecisionDeny, nil, nil, err
 		} else if shouldDemote {
-			// Record a demote decision
+			// Record the automatic demote decision AND deny the non-demote action so callers halt side effects.
 			entry := DialLedgerEntry{
 				ID:          uuid.New().String(),
 				TenantID:    req.TenantID,
@@ -247,7 +295,7 @@ func (d *DialGateEvaluator) Evaluate(ctx context.Context, req DialRequest) (Dial
 			if err := d.Ledger.Append(ctx, entry); err != nil {
 				return DialDecisionDeny, nil, nil, err
 			}
-			return DialDecisionAllow, []string{reason}, &entry, nil
+			return DialDecisionDeny, []string{reason}, &entry, nil
 		}
 	}
 
@@ -287,7 +335,7 @@ func (d *DialGateEvaluator) Evaluate(ctx context.Context, req DialRequest) (Dial
 				ID:          uuid.New().String(),
 				TenantID:    req.TenantID,
 				Action:      DialActionEscalate,
-				AxisCount:   req.AxisCount,
+				AxisCount:   axisCleared,
 				Decision:    DialDecisionDeny,
 				Reasons:     []string{"escalation denied: only " + strconv.Itoa(axisCleared) + "/3 axes cleared", axisDetails},
 				TxTime:      time.Now().UTC(),
@@ -322,13 +370,18 @@ func (d *DialGateEvaluator) Evaluate(ctx context.Context, req DialRequest) (Dial
 	}
 
 	// Step 4: Record in ledger (append-only, including denials)
+	reasons := make([]string, 0, len(cedarResult.Reasons)+1)
+	reasons = append(reasons, cedarResult.Reasons...)
+	if axisDetails != "" {
+		reasons = append(reasons, axisDetails)
+	}
 	entry := DialLedgerEntry{
 		ID:          uuid.New().String(),
 		TenantID:    req.TenantID,
 		Action:      req.Action,
 		AxisCount:   req.AxisCount,
 		Decision:    decision,
-		Reasons:     append(cedarResult.Reasons, axisDetails),
+		Reasons:     reasons,
 		TxTime:      time.Now().UTC(),
 		BlastRadius: req.BlastRadius,
 		DialLevel:   req.DialLevel,

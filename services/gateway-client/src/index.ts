@@ -68,6 +68,7 @@ export { ConflictType } from "@engenox/contracts/entity/v1/conflict";
 import {
   AbduceRequestSchema,
   AdjudicateRequestSchema,
+  CriticObjectionSchema,
   CritiqueRequestSchema,
   DraftRequestSchema,
   EmbedRequestSchema,
@@ -84,25 +85,37 @@ import {
 
 import { GatewayService } from "@engenox/contracts/service/v1/gateway/connect";
 
-const GATEWAY_URL = process.env.GATEWAY_URL ?? "http://localhost:8080";
+export function createGatewayClient(baseUrl?: string) {
+  const resolvedUrl = baseUrl ?? process.env.GATEWAY_URL ?? "http://localhost:8080";
+  const transport = createConnectTransport({
+    baseUrl: resolvedUrl,
+    httpVersion: "1.1",
+  });
+  return createClient(GatewayService as any, transport);
+}
 
-// Create the ConnectRPC transport for the Gateway service
-const transport = createConnectTransport({
-  baseUrl: GATEWAY_URL,
-  httpVersion: "1.1",
-});
+let cachedUrl: string | undefined;
+let gatewayClient: any;
 
-// GatewayService from codegenv2 is a GenService (extends DescService) —
-// compatible with @connectrpc/connect v2's createClient directly.
-const gatewayClient = createClient(GatewayService as any, transport);
+function getGatewayClient(baseUrl?: string) {
+  const targetUrl = baseUrl ?? process.env.GATEWAY_URL ?? "http://localhost:8080";
+  if (!gatewayClient || cachedUrl !== targetUrl) {
+    cachedUrl = targetUrl;
+    gatewayClient = createGatewayClient(targetUrl);
+  }
+  return gatewayClient;
+}
+
+gatewayClient = getGatewayClient();
 
 // ============================================================================
-// Helper: detect if we're in M3-thin mode (fallback only)
+// Helper: detect explicit fallback mode (never auto-skip on NODE_ENV === "test")
 // ============================================================================
 
-const FALLBACK_MODE = process.env.GATEWAY_FALLBACK_MODE === "true" ||
-  process.env.NODE_ENV === "test" ||
-  process.env.M3_THIN === "true";
+function isFallbackMode(): boolean {
+  return process.env.GATEWAY_FALLBACK_MODE === "true" ||
+    process.env.M3_THIN === "true";
+}
 
 function createFallbackSeamMeta(seamName: string): SeamMeta {
   return create(SeamMetaSchema, {
@@ -129,7 +142,7 @@ export interface CallExtractInput {
 }
 
 export async function callExtract(input: CallExtractInput): Promise<ExtractResponse> {
-  if (FALLBACK_MODE) {
+  if (isFallbackMode()) {
     console.log(`[GATEWAY-CLIENT] FALLBACK callExtract for tenant ${input.tenantId}`);
     return createFallbackExtractResponse(input);
   }
@@ -139,7 +152,9 @@ export async function callExtract(input: CallExtractInput): Promise<ExtractRespo
     knownEntityIds: input.knownEntityIds,
     idempotencyKey: input.idempotencyKey,
   });
-  return (gatewayClient as any).extract(request) as Promise<ExtractResponse>;
+  return (getGatewayClient() as any).extract(request, {
+    headers: { "x-tenant-id": input.tenantId },
+  }) as Promise<ExtractResponse>;
 }
 
 function createFallbackExtractResponse(_input: CallExtractInput): ExtractResponse {
@@ -167,7 +182,7 @@ export interface CallDraftInput {
 }
 
 export async function callDraft(input: CallDraftInput): Promise<DraftResponse> {
-  if (FALLBACK_MODE) {
+  if (isFallbackMode()) {
     console.log(`[GATEWAY-CLIENT] FALLBACK callDraft for tenant ${input.tenantId}`);
     return createFallbackDraftResponse(input);
   }
@@ -181,7 +196,9 @@ export async function callDraft(input: CallDraftInput): Promise<DraftResponse> {
     targetQuery: input.targetQuery,
     idempotencyKey: input.idempotencyKey,
   });
-  return (gatewayClient as any).draft(request) as Promise<DraftResponse>;
+  return (getGatewayClient() as any).draft(request, {
+    headers: { "x-tenant-id": input.tenantId },
+  }) as Promise<DraftResponse>;
 }
 
 function createFallbackDraftResponse(_input: CallDraftInput): DraftResponse {
@@ -208,7 +225,7 @@ export interface CallAdjudicateInput {
 // Re-export ConflictType from entity for consumers
 
 export async function callAdjudicate(input: CallAdjudicateInput): Promise<AdjudicateResponse> {
-  if (FALLBACK_MODE) {
+  if (isFallbackMode()) {
     console.log(`[GATEWAY-CLIENT] FALLBACK callAdjudicate for tenant ${input.tenantId}`);
     return createFallbackAdjudicateResponse(input);
   }
@@ -219,7 +236,9 @@ export async function callAdjudicate(input: CallAdjudicateInput): Promise<Adjudi
     candidateTypes: input.candidateTypes,
     idempotencyKey: input.idempotencyKey,
   });
-  return (gatewayClient as any).adjudicate(request) as Promise<AdjudicateResponse>;
+  return (getGatewayClient() as any).adjudicate(request, {
+    headers: { "x-tenant-id": input.tenantId },
+  }) as Promise<AdjudicateResponse>;
 }
 
 function createFallbackAdjudicateResponse(input: CallAdjudicateInput): AdjudicateResponse {
@@ -244,7 +263,7 @@ export interface CallEmbedInput {
 }
 
 export async function callEmbed(input: CallEmbedInput): Promise<EmbedResponse> {
-  if (FALLBACK_MODE) {
+  if (isFallbackMode()) {
     console.log(`[GATEWAY-CLIENT] FALLBACK callEmbed for tenant ${input.tenantId}`);
     return createFallbackEmbedResponse(input);
   }
@@ -253,7 +272,9 @@ export async function callEmbed(input: CallEmbedInput): Promise<EmbedResponse> {
     texts: input.texts,
     idempotencyKey: input.idempotencyKey,
   });
-  return (gatewayClient as any).embed(request) as Promise<EmbedResponse>;
+  return (getGatewayClient() as any).embed(request, {
+    headers: { "x-tenant-id": input.tenantId },
+  }) as Promise<EmbedResponse>;
 }
 
 function createFallbackEmbedResponse(input: CallEmbedInput): EmbedResponse {
@@ -275,7 +296,7 @@ export interface CallAbduceInput {
 }
 
 export async function callAbduce(input: CallAbduceInput): Promise<AbduceResponse> {
-  if (FALLBACK_MODE) {
+  if (isFallbackMode()) {
     console.log(`[GATEWAY-CLIENT] FALLBACK callAbduce for tenant ${input.tenantId}`);
     return createFallbackAbduceResponse(input);
   }
@@ -284,7 +305,9 @@ export async function callAbduce(input: CallAbduceInput): Promise<AbduceResponse
     conflictIds: input.conflictIds,
     idempotencyKey: input.idempotencyKey,
   });
-  return (gatewayClient as any).abduce(request) as Promise<AbduceResponse>;
+  return (getGatewayClient() as any).abduce(request, {
+    headers: { "x-tenant-id": input.tenantId },
+  }) as Promise<AbduceResponse>;
 }
 
 function createFallbackAbduceResponse(_input: CallAbduceInput): AbduceResponse {
@@ -306,7 +329,7 @@ export interface CallCritiqueInput {
 }
 
 export async function callCritique(input: CallCritiqueInput): Promise<CritiqueResponse> {
-  if (FALLBACK_MODE) {
+  if (isFallbackMode()) {
     console.log(`[GATEWAY-CLIENT] FALLBACK callCritique for tenant ${input.tenantId}`);
     return createFallbackCritiqueResponse(input);
   }
@@ -316,17 +339,24 @@ export async function callCritique(input: CallCritiqueInput): Promise<CritiqueRe
     plannerFamily: input.plannerFamily,
     idempotencyKey: input.idempotencyKey,
   });
-  return (gatewayClient as any).critique(request) as Promise<CritiqueResponse>;
+  return (getGatewayClient() as any).critique(request, {
+    headers: { "x-tenant-id": input.tenantId },
+  }) as Promise<CritiqueResponse>;
 }
 
 function createFallbackCritiqueResponse(_input: CallCritiqueInput): CritiqueResponse {
-  // Default to ACCEPT_WITH_RESERVATIONS (FALLBACK behavior per candor floor)
-  // Critic family != Planner family: we use OPENAI since planner is ANTHROPIC
+  // Fail closed when Critic seam is unavailable — never auto-accept uncritiqued interventions.
   return create(CritiqueResponseSchema, {
-    verdict: CriticVerdict.ACCEPT_WITH_RESERVATIONS,
-    objections: [],
+    verdict: CriticVerdict.VETO,
+    objections: [
+      create(CriticObjectionSchema, {
+        perturbation: "critic-unavailable",
+        estimatorImpact: "unverified",
+        symptom: "Cross-family Critic seam unavailable in fallback mode — failing closed",
+      }),
+    ],
     criticFamily: ModelFamily.OPENAI,
-    summary: "FALLBACK: Critique seam unavailable; accepting with reservations per candor floor",
+    summary: "FALLBACK (VETO): Critique seam unavailable; failing closed pending human review",
     meta: createFallbackSeamMeta("critique"),
   });
 }

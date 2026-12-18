@@ -22,10 +22,10 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: {
-    default: 'Engenox — AI Visibility Operating System',
+    default: 'Engenox — AI Brand Presence & Verified Fixes',
     template: '%s | Engenox',
   },
-  description: 'Perceive, diagnose, and intervene on your brand\'s AI presence. The candor-first AI visibility platform.',
+  description: 'See what AI says about your brand, diagnose conflicts with evidence, and ship verified fixes via GitHub PRs.',
   keywords: [
     'AI visibility',
     'brand monitoring',
@@ -54,21 +54,21 @@ export const metadata: Metadata = {
     locale: 'en_US',
     url: 'https://engenox.com',
     siteName: 'Engenox',
-    title: 'Engenox — AI Visibility Operating System',
-    description: 'Perceive, diagnose, and intervene on your brand\'s AI presence. The candor-first AI visibility platform.',
+    title: 'Engenox — AI Brand Presence & Verified Fixes',
+    description: 'See what AI says about your brand, diagnose conflicts with evidence, and ship verified fixes.',
     images: [
       {
         url: '/og-default.png',
         width: 1200,
         height: 630,
-        alt: 'Engenox — AI Visibility Operating System',
+        alt: 'Engenox — AI Brand Presence & Verified Fixes',
       },
     ],
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Engenox — AI Visibility Operating System',
-    description: 'Perceive, diagnose, and intervene on your brand\'s AI presence.',
+    title: 'Engenox — AI Brand Presence & Verified Fixes',
+    description: 'See what AI says about your brand, diagnose conflicts with evidence, and ship verified fixes.',
     images: ['/og-default.png'],
     creator: '@engenox',
   },
@@ -141,7 +141,7 @@ export default function RootLayout({
                 priceCurrency: 'USD',
                 availability: 'https://schema.org/InStock',
               },
-              description: 'AI Visibility Operating System — Perceive, diagnose, and intervene on your brand\'s AI presence.',
+              description: 'AI Brand Presence & Verified Fixes — Perceive, diagnose, and propose verified fixes for your brand.',
             }),
           }}
         />

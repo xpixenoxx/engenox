@@ -10,13 +10,6 @@ type AhrefsConnector struct {
 	cfg Config
 }
 
-type Config struct {
-	APIKey       string
-	BaseURL      string
-	RateLimit    RateLimitConfig
-	TimeoutSecs  int
-}
-
 func NewAhrefsConnector(cfg Config) *AhrefsConnector {
 	if cfg.RateLimit.QPS == 0 {
 		cfg.RateLimit = DefaultRateLimitConfig()

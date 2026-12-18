@@ -106,6 +106,9 @@ class TestConformalCalibrator:
         assert intervals["combined"].lower is not None
         assert intervals["combined"].upper is not None
         assert intervals["combined"].lower < intervals["combined"].upper
+        midpoint = (intervals["combined"].lower + intervals["combined"].upper) / 2
+        assert midpoint == pytest.approx((3.0 + 2.5) / 2)
+        assert intervals["combined"].lower < 2.75 < intervals["combined"].upper
 
     def test_combine_estimators_one_missing(self) -> None:
         """Combining with one missing estimator skips missing."""

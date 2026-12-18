@@ -119,6 +119,68 @@ class TestMeasurementAPI:
         assert "upper" in data
         assert data["method"] == "placeholder-se-corrected"
 
+    def test_measurement_lifecycle_persists_tenant_outcomes(self):
+        """Starting a measurement and recording baseline points persists per-tenant outcomes."""
+        start_resp = self.client.post(
+            "/v1/measurements/start",
+            json={
+                "intervention_id": "int-persist-1",
+                "merge_commit_sha": "staged-abc12345",
+                "idempotency_key": "start-persist-1",
+            },
+            headers={
+                "X-Tenant-ID": "tenant-persist-a",
+                "Idempotency-Key": "idem-start-persist-1",
+            },
+        )
+        assert start_resp.status_code == 200
+        outcome_id = start_resp.json()["outcome_id"]
+
+        rec_resp = self.client.post(
+            "/v1/measurements/record",
+            json={
+                "outcome_id": outcome_id,
+                "surface_id": "CHATGPT",
+                "value": 0.5,
+                "idempotency_key": "rec-persist-1",
+            },
+            headers={
+                "X-Tenant-ID": "tenant-persist-a",
+                "Idempotency-Key": "idem-rec-persist-1",
+            },
+        )
+        assert rec_resp.status_code == 200
+        assert rec_resp.json()["recorded"] is True
+
+        list_a = self.client.get(
+            "/v1/measurements/outcomes",
+            headers={"X-Tenant-ID": "tenant-persist-a"},
+        )
+        assert list_a.status_code == 200
+        outcomes_a = list_a.json()["outcomes"]
+        assert any(
+            o["outcome_id"] == outcome_id
+            and o["sample_count"] == 1
+            and o["integrity_tags"]["baseline_citation_rate"] == 0.5
+            and o["ci_low"] < 0.0 < o["ci_high"]
+            for o in outcomes_a
+        )
+
+        # Tenant isolation: tenant-persist-b does not see tenant-persist-a outcomes
+        list_b = self.client.get(
+            "/v1/measurements/outcomes",
+            headers={"X-Tenant-ID": "tenant-persist-b"},
+        )
+        assert list_b.status_code == 200
+        assert all(o["outcome_id"] != outcome_id for o in list_b.json()["outcomes"])
+
+        detail_a = self.client.get(
+            f"/v1/measurements/outcome/{outcome_id}",
+            headers={"X-Tenant-ID": "tenant-persist-a"},
+        )
+        assert detail_a.status_code == 200
+        assert detail_a.json()["sample_count"] == 1
+
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

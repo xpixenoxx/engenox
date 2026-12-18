@@ -39,9 +39,16 @@ jobs:
       - name: run E2E journey test
         env:
           E2E_BASE_URL: http://localhost:3000
+          JWT_SECRET: ci-dev-jwt-secret
+          WORKOS_API_KEY: mock
         run: |
-          pnpm --filter web dev &
+          pnpm --filter @engenox/web dev &
           WEB_PID=$!
-          sleep 10
+          trap 'kill $WEB_PID 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:3000/login >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
           pnpm --filter @engenox/e2e test:ci
-          kill $WEB_PID

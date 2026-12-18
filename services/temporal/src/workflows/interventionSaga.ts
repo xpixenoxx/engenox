@@ -17,6 +17,11 @@ const { checkAllowList, runDiffReview, runCedarGate, createGitHubPr } = wf.proxy
   retry: { maximumAttempts: 2, nonRetryableErrorTypes: ["AllowListDenied", "DiffReviewBlocked", "CedarGateRejected"] },
 });
 
+const { triggerRegretRollback } = wf.proxyActivities<typeof import("../activities/atlasCycleActivities.js")>({
+  startToCloseTimeout: "30 seconds",
+  retry: { maximumAttempts: 3 },
+});
+
 function asRecord(params: unknown): Record<string, unknown> {
   return (params ?? {}) as Record<string, unknown>;
 }
@@ -91,4 +96,23 @@ export async function interventionSaga(request: ProposeInterventionRequest): Pro
     cedarAudit: cedarResult.auditTrail,
     diffReview: { blocked: false, reasons: [], matchedGlob: allowListResult.matchedGlob },
   });
+}
+
+/**
+ * RegretRollbackSaga — durable compensating-action workflow for confirmed realized regret (12 §7).
+ * Executes idempotent mechanical rollback via ActionService pre-staged rollback hash + dial demotion.
+ */
+export async function regretRollbackSaga(input: {
+  tenantId: string;
+  proposalId: string;
+  reason: string;
+  idempotencyKey: string;
+}): Promise<{
+  executed: boolean;
+  alreadyRolledBack: boolean;
+  dialDemoted: boolean;
+  rollbackHashApplied?: string;
+  rollbackPrUrl?: string;
+}> {
+  return triggerRegretRollback(input);
 }

@@ -1,0 +1,18 @@
+# infra/kustomize/overlays/prod/clickhouse/kustomization.yaml
+# Production ClickHouse overlay for Argo CD engenox-prod-clickhouse
+
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: clickhouse
+
+resources:
+  - ../../dev/clickhouse/namespace.yaml
+  - ../../dev/clickhouse/clickhouse.yaml
+  - ../../dev/clickhouse/service.yaml
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: engenox
+      environment: prod
+      app.kubernetes.io/instance: clickhouse

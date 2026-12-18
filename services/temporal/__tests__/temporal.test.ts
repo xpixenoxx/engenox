@@ -14,6 +14,17 @@ vi.mock("../src/client/decisionClient.js", () => ({
   proposeInterventions: vi.fn().mockResolvedValue({ interventions: [], traceId: "test-trace" }),
 }));
 
+// Mock the action client before importing activities
+const proposeInterventionMock = vi.fn().mockResolvedValue({
+  proposalId: "prop-1",
+  prUrl: "https://github.com/engenox/demo-site/pull/1",
+  dialDecision: 1,
+  blocked: false,
+});
+vi.mock("../src/client/actionClient.js", () => ({
+  proposeIntervention: proposeInterventionMock,
+}));
+
 describe("temporal service imports", () => {
   it("should import activity implementations", async () => {
     const activities = await import("../src/activities/atlasCycleActivities.js");
@@ -70,13 +81,69 @@ describe("temporal service imports", () => {
     expect(result.reasons).toEqual([]);
   });
 
-  it("should block external URLs in diff review", async () => {
-    const { runDiffReview } = await import("../src/activities/interventionSagaActivities.js");
-    const result = await runDiffReview({
+  it("allows schema.org URLs in JSON-LD while blocking untrusted external URLs in diff review", async () => {
+    const { runDiffReview, runCedarGate } = await import("../src/activities/interventionSagaActivities.js");
+
+    const schemaResult = await runDiffReview({
+      tenantId: "test-tenant",
+      params: { schemaJsonLd: '{"@context":"https://schema.org","@type":"Organization","name":"Giva"}' },
+    });
+    expect(schemaResult.blocked).toBe(false);
+
+    const blockedResult = await runDiffReview({
       tenantId: "test-tenant",
       params: { content: "check this https://example.com" },
     });
-    expect(result.blocked).toBe(true);
-    expect(result.reasons.some((r) => r.includes("External URL"))).toBe(true);
+    expect(blockedResult.blocked).toBe(true);
+    expect(blockedResult.reasons.some((r) => r.includes("External URL"))).toBe(true);
+
+    const proposeGate = await runCedarGate({ tenantId: "test-tenant", params: { dialAction: "propose", axisCount: 0 } });
+    expect(proposeGate.authorized).toBe(true);
+
+    const deniedEscalate = await runCedarGate({ tenantId: "test-tenant", params: { dialAction: "escalate", axisCount: 2 } });
+    expect(deniedEscalate.authorized).toBe(false);
+
+    const allowedEscalate = await runCedarGate({ tenantId: "test-tenant", params: { dialAction: "escalate", axisCount: 3 } });
+    expect(allowedEscalate.authorized).toBe(true);
+  });
+
+  it("runActionPhase calls ActionService client with tenantId and idempotencyKey", async () => {
+    proposeInterventionMock.mockClear();
+    const { runActionPhase } = await import("../src/activities/atlasCycleActivities.js");
+    const res = await runActionPhase({
+      tenantId: "tenant-a",
+      interventionIds: ["int-1"],
+      idempotencyKey: "cycle-1",
+    });
+
+    expect(proposeInterventionMock).toHaveBeenCalledTimes(1);
+    expect(proposeInterventionMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tenantId: "tenant-a",
+        conflictId: "int-1",
+        idempotencyKey: "cycle-1-action-int-1",
+      })
+    );
+    expect(res.proposalIds).toEqual(["prop-1"]);
+  });
+
+  it("checkAllowList fails closed when tenant has no configured allow-list", async () => {
+    const prev = process.env.ACTION_TENANT_ALLOW_GLOBS;
+    delete process.env.ACTION_TENANT_ALLOW_GLOBS;
+    try {
+      const { checkAllowList } = await import("../src/activities/interventionSagaActivities.js");
+      const res = await checkAllowList({
+        tenantId: "tenant-unconfigured",
+        params: { schemaJsonLd: "{}" },
+        githubRepo: "acme/site",
+      });
+      expect(res.allowed).toBe(false);
+    } finally {
+      if (prev === undefined) {
+        delete process.env.ACTION_TENANT_ALLOW_GLOBS;
+      } else {
+        process.env.ACTION_TENANT_ALLOW_GLOBS = prev;
+      }
+    }
   });
 });

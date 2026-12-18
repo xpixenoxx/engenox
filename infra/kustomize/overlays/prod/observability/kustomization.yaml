@@ -1,0 +1,24 @@
+# infra/kustomize/overlays/prod/observability/kustomization.yaml
+# Production observability overlay for Argo CD engenox-prod-observability
+
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: monitoring
+
+resources:
+  - ../../dev/observability/namespace.yaml
+  - ../../dev/observability/grafana.yaml
+  - ../../dev/observability/mimir.yaml
+  - ../../dev/observability/loki.yaml
+  - ../../dev/observability/tempo.yaml
+  - ../../dev/observability/dashboards.yaml
+  - ../../dev/observability/promtail.yaml
+  - ../../dev/observability/otel-collector-config.yaml
+  - ../../dev/observability/otel-collector.yaml
+  - ../../dev/observability/service-monitors.yaml
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: engenox
+      environment: prod

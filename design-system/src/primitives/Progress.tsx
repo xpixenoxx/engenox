@@ -5,7 +5,7 @@ import * as React from 'react';
 import * as ProgressPrimitive from '@radix-ui/react-progress';
 import { clsx } from 'clsx';
 
-const Root = React.forwardRef<
+const Progress = React.forwardRef<
   React.ElementRef<typeof ProgressPrimitive.Root>,
   React.ComponentPropsWithoutRef<typeof ProgressPrimitive.Root> & { variant?: 'default' | 'indeterminate' | 'segmented' }
 >(({ className, variant = 'default', value, max = 100, ...props }, ref) => {
@@ -36,15 +36,15 @@ const Root = React.forwardRef<
             'h-full w-full flex-1 rounded-full bg-brand transition-all duration-normal ease-out',
             'data-[state=indeterminate]:animate-progress-indeterminate'
           )}
-          style={{ transform: `translateX(-${100 - percentage}%)` }}
+          style={{ transform: `translateX(-${100 - (percentage ?? 0)}%)` }}
         />
       )}
     </ProgressPrimitive.Root>
   );
 });
-Root.displayName = ProgressPrimitive.Root.displayName;
+Progress.displayName = ProgressPrimitive.Root.displayName;
 
-const Label = React.forwardRef<
+const ProgressLabel = React.forwardRef<
   React.ElementRef<'div'>,
   React.HTMLAttributes<HTMLDivElement> & { position?: 'top' | 'inline' }
 >(({ className, position = 'top', children, ...props }, ref) => (
@@ -60,9 +60,9 @@ const Label = React.forwardRef<
     {children}
   </div>
 ));
-Label.displayName = 'ProgressLabel';
+ProgressLabel.displayName = 'ProgressLabel';
 
-const ValueLabel = React.forwardRef<
+const ProgressValueLabel = React.forwardRef<
   React.ElementRef<'span'>,
   React.HTMLAttributes<HTMLSpanElement> & { value: number; max?: number; showPercent?: boolean }
 >(({ className, value, max = 100, showPercent = true, children, ...props }, ref) => (
@@ -74,6 +74,6 @@ const ValueLabel = React.forwardRef<
     {children ?? (showPercent ? `${Math.round((value / max) * 100)}%` : `${value} / ${max}`)}
   </span>
 ));
-ValueLabel.displayName = 'ProgressValueLabel';
+ProgressValueLabel.displayName = 'ProgressValueLabel';
 
-export { Root, Label, ValueLabel };
+export { Progress, ProgressLabel, ProgressValueLabel };

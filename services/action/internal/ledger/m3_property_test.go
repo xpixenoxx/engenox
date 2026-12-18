@@ -11,8 +11,10 @@ package ledger
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/engenox/services/action/internal/cedargate"
 	"github.com/engenox/services/action/internal/diffreview"
@@ -266,21 +268,20 @@ func TestM3Property_DemoteAlwaysAllowed(t *testing.T) {
 func TestM3Property_DemoteOnAlertAutoFires(t *testing.T) {
 	ctx := context.Background()
 
-	t.Run("auto-demotes after N alerts in window (threshold=3)", func(t *testing.T) {
+	t.Run("auto-demotes after N alerts in window (threshold=2)", func(t *testing.T) {
 		ledger := NewInMemoryDialLedger()
 		axisEvaluator := &testAxisEvaluator{axesCleared: 3}
 		demoteEvaluator := NewInMemoryDemoteOnAlert()
 
-		// Record 3 alerts
-		demoteEvaluator.RecordAlert(ctx, "tenant-1")
+		// Record 2 alerts (CLAUDE.md threshold = 2)
 		demoteEvaluator.RecordAlert(ctx, "tenant-1")
 		demoteEvaluator.RecordAlert(ctx, "tenant-1")
 
 		cedarGate := &mockCedarGate{authorized: true}
 		gate := NewDialGateEvaluator(cedarGate, ledger, axisEvaluator, demoteEvaluator)
 
-		// Any non-demote action should trigger auto-demote
-		decision, reasons, _, err := gate.Evaluate(ctx, DialRequest{
+		// Any non-demote action should trigger auto-demote AND deny the proposed action
+		decision, reasons, entry, err := gate.Evaluate(ctx, DialRequest{
 			TenantID:    "tenant-1",
 			Action:      DialActionPropose,
 			AxisCount:   0,
@@ -292,20 +293,23 @@ func TestM3Property_DemoteOnAlertAutoFires(t *testing.T) {
 			t.Fatalf("Evaluate error: %v", err)
 		}
 
-		// The auto-demote fires and returns Allow with demote reasons
-		if decision != DialDecisionAllow {
-			t.Errorf("decision = %v, want %v", decision, DialDecisionAllow)
+		// The auto-demote fires: denies the non-demote action and records DialActionDemote
+		if decision != DialDecisionDeny {
+			t.Errorf("decision = %v, want %v", decision, DialDecisionDeny)
+		}
+		if entry == nil || entry.Action != DialActionDemote {
+			t.Fatalf("expected recorded DialActionDemote entry, got %+v", entry)
 		}
 
 		found := false
 		for _, r := range reasons {
-			if strings.Contains(r, "automatic demotion") {
+			if strings.Contains(r, "automatic demotion: 2 alerts in window") {
 				found = true
 				break
 			}
 		}
 		if !found {
-			t.Errorf("expected auto-demote reason, got %v", reasons)
+			t.Errorf("expected auto-demote reason with numeric count, got %v", reasons)
 		}
 	})
 
@@ -319,7 +323,7 @@ func TestM3Property_DemoteOnAlertAutoFires(t *testing.T) {
 		cedarGate := &mockCedarGate{authorized: true}
 		gate := NewDialGateEvaluator(cedarGate, ledger, axisEvaluator, demoteEvaluator)
 
-		decision, reasons, _, err := gate.Evaluate(ctx, DialRequest{
+		decision, reasons, entry, err := gate.Evaluate(ctx, DialRequest{
 			TenantID:    "tenant-1",
 			Action:      DialActionPropose,
 			AxisCount:   0,
@@ -331,8 +335,11 @@ func TestM3Property_DemoteOnAlertAutoFires(t *testing.T) {
 			t.Fatalf("Evaluate error: %v", err)
 		}
 
-		if decision != DialDecisionAllow {
-			t.Errorf("decision = %v, want %v", decision, DialDecisionAllow)
+		if decision != DialDecisionDeny {
+			t.Errorf("decision = %v, want %v", decision, DialDecisionDeny)
+		}
+		if entry == nil || entry.Action != DialActionDemote {
+			t.Fatalf("expected recorded DialActionDemote entry, got %+v", entry)
 		}
 
 		found := false
@@ -352,14 +359,13 @@ func TestM3Property_DemoteOnAlertAutoFires(t *testing.T) {
 		axisEvaluator := &testAxisEvaluator{axesCleared: 3}
 		demoteEvaluator := NewInMemoryDemoteOnAlert()
 
-		// Only 2 alerts - below threshold
-		demoteEvaluator.RecordAlert(ctx, "tenant-1")
+		// Only 1 alert - below threshold (threshold=2)
 		demoteEvaluator.RecordAlert(ctx, "tenant-1")
 
 		cedarGate := &mockCedarGate{authorized: true}
 		gate := NewDialGateEvaluator(cedarGate, ledger, axisEvaluator, demoteEvaluator)
 
-		decision, reasons, _, err := gate.Evaluate(ctx, DialRequest{
+		decision, reasons, entry, err := gate.Evaluate(ctx, DialRequest{
 			TenantID:    "tenant-1",
 			Action:      DialActionPropose,
 			AxisCount:   0,
@@ -373,6 +379,9 @@ func TestM3Property_DemoteOnAlertAutoFires(t *testing.T) {
 
 		if decision != DialDecisionAllow {
 			t.Errorf("decision = %v, want %v", decision, DialDecisionAllow)
+		}
+		if entry == nil || entry.Action != DialActionPropose {
+			t.Fatalf("expected DialActionPropose entry below threshold, got %+v", entry)
 		}
 
 		// No auto-demote reasons should be present
@@ -388,6 +397,41 @@ func TestM3Property_DemoteOnAlertAutoFires(t *testing.T) {
 // Property Test 4: Cedar p99 < 2ms (verified in libs/cedar/ts)
 // ============================================================================
 // This test exists in libs/cedar/ts/__tests__/cedar.test.ts and passes.
+
+func TestM3Property_DefaultThreeAxisEvaluatorDeniesEscalation(t *testing.T) {
+	ctx := context.Background()
+	ledger := NewInMemoryDialLedger()
+	axisEvaluator := NewInMemoryThreeAxisEvaluator()
+	demoteEvaluator := NewInMemoryDemoteOnAlert()
+	cedarGate := &mockCedarGate{authorized: true}
+
+	gate := NewDialGateEvaluator(cedarGate, ledger, axisEvaluator, demoteEvaluator)
+
+	res, err := axisEvaluator.Evaluate(ctx, "test-tenant", "single_page")
+	if err != nil {
+		t.Fatalf("axis Evaluate error: %v", err)
+	}
+	if res.AxesCleared != 0 {
+		t.Fatalf("default AxesCleared = %d, want 0", res.AxesCleared)
+	}
+
+	decision, _, entry, err := gate.Evaluate(ctx, DialRequest{
+		TenantID:    "test-tenant",
+		Action:      DialActionEscalate,
+		AxisCount:   3, // even if caller tries to assert 3 axes, evaluator enforces 0
+		BlastRadius: "single_page",
+		DialLevel:   "propose",
+	})
+	if err != nil {
+		t.Fatalf("gate Evaluate error: %v", err)
+	}
+	if decision != DialDecisionDeny {
+		t.Errorf("decision = %v, want %v", decision, DialDecisionDeny)
+	}
+	if entry == nil || entry.Decision != DialDecisionDeny {
+		t.Errorf("expected denied ledger entry, got %+v", entry)
+	}
+}
 
 func TestM3Property_CedarLatencyP99(t *testing.T) {
 	// This property test is implemented in libs/cedar/ts and passes
@@ -447,4 +491,28 @@ func (m *mockCedarGateTenantAware) Authorize(ctx context.Context, req cedargate.
 		Authorized: authorized,
 		Reasons:    []string{},
 	}, nil
+}
+
+func TestFileDialLedgerPersistenceRoundTrip(t *testing.T) {
+	persistPath := filepath.Join(t.TempDir(), "dial-ledger.json")
+	ledger1 := NewFileDialLedger(persistPath)
+	err := ledger1.Append(context.Background(), DialLedgerEntry{
+		ID:        "dl-persist-1",
+		TenantID:  "tenant-action-1",
+		Action:    DialActionPropose,
+		AxisCount: 0,
+		Decision:  DialDecisionAllow,
+		Reasons:   []string{"policy0"},
+		TxTime:    time.Now().UTC(),
+		DialLevel: "propose",
+	})
+	if err != nil {
+		t.Fatalf("Append failed: %v", err)
+	}
+
+	ledger2 := NewFileDialLedger(persistPath)
+	rows, err := ledger2.ListFor(context.Background(), "tenant-action-1", 10)
+	if err != nil || len(rows) != 1 || rows[0].ID != "dl-persist-1" {
+		t.Fatalf("expected persisted dial ledger entry across restart, got rows=%+v err=%v", rows, err)
+	}
 }

@@ -19,14 +19,15 @@
 | ADR | Title | The swap / record | Status | Binds at |
 |---|---|---|---|---|
 | `0001` | The 2026 stack, confirmed | the audit itself (record-of-reference; the 11 confirmed layers + 5 verify-at-milestone items) | **ACCEPTED** | Phase 0 |
-| `0002` | Next.js 16 over 15 | Swap 1 (`00` §1 layer 1 ⚠️ resolves to UPGRADE) | **PROPOSED** (ratify at M6) | M6 |
+| `0002` | Next.js 16 over 15 | Swap 1 (`00` §1 layer 1 ⚠️ resolves to UPGRADE) | **ACCEPTED** | M6 |
 | `0003` | Self-managed Postgres (CNPG) over AlloyDB, for AGE support | Swap 2 (AlloyDB does not support AGE; the AGE-in-transaction invariant forces the fallback) | **ACCEPTED** | **M0 + M1** |
-| `0004` | AutoMQ as the bus graduation target, over WarpStream | Swap 3 (WarpStream now Confluent→IBM) | **PROPOSED** (ratify at the bus graduation trigger) | Phase-2 graduation |
-| `0005` | The verbatim-FTS tier is deferred; Postgres FTS for the MVP | Swap 4 (Quickwit now Datadog; re-evaluate at the corpus-search milestone) | **PROPOSED** (ratify at the corpus-search milestone) | Phase-2 |
-| `0006` | The 2026 cross-family model roster (the Critic + the seam assignments) | the model audit (`29` §4) | **PROPOSED** (ratify at M2) | M2 |
+| `0004` | AutoMQ as the bus graduation target, over WarpStream | Swap 3 (WarpStream now Confluent→IBM) | **PROPOSED** (drafted; ratify at bus graduation) | Phase-2 graduation |
+| `0005` | The verbatim-FTS tier is deferred; Postgres FTS for the MVP | Swap 4 (Quickwit now Datadog; re-evaluate at the corpus-search milestone) | **PROPOSED** (drafted; ratify at corpus-search) | Phase-2 |
+| `0006` | The 2026 cross-family model roster (the Critic + the seam assignments) | the model audit (`29` §4) | **ACCEPTED** | M2 |
 | `0007` | Launch-first walking-skeleton execution ordering (thin-column-then-thicken) | execution-sequencing — **NOT a stack-audit swap**: supercedes the stage-complete-serial ordering of `28` §4 + the M0 README sequencing → thin-column-then-thicken; the 12 architectural invariants + the `25` §4 readiness-closure gate sequence + the `26` MVP scope are preserved unchanged | **ACCEPTED** | immediately (the M0→M9 execution ordering) |
+| `0008` | Extract `IntegrityTags` into `engenox/entity/v1/integrity.proto` | contract-graph normalization (`_RECOVERY.md:80`) | **ACCEPTED** | M0 + Contracts |
 
-**ADR-0001 and ADR-0003 are ACCEPTED at Phase 0** because they bind to Phase-0 / M0 work: ADR-0001 is the audit record; ADR-0003 informs the cell template provision (`infra/tofu/modules/cell` must provision CNPG, not AlloyDB). ADR-0002/0004/0005/0006 are PROPOSED and ratify at their binding milestones — drafted now so the foundation docs reflect the resolved vendor-risk, executed when their milestone arrives. **ADR-0007 is ACCEPTED** — it is an execution-sequencing decision (NOT a stack-audit swap); it supercedes the stage-complete-serial ordering of `28` §4 + the M0 README sequencing in favor of thin-column-then-thicken, preserving every architectural invariant.
+**ADR-0001, ADR-0002, ADR-0003, ADR-0006, ADR-0007, and ADR-0008 are ACCEPTED** at their bound milestones (`M0`–`M6`). ADR-0004 and ADR-0005 are drafted and remain `PROPOSED` until their Phase-2 graduation triggers arrive.
 
 ## The ADRs that will come later (milestone-bound, not yet drafted)
 

@@ -9,6 +9,7 @@ Per ADR-0007: the real conformal calibrator with grf-based CATE estimation
 and proper calibration is a thickening item. This is the FALLBACK path.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -75,18 +76,51 @@ def _placeholder_interval(
     )
 
 
+def split_conformal_interval(
+    point_estimate: float,
+    calibration_residuals: Sequence[float],
+    alpha: float | None = None,
+) -> ConformalInterval:
+    """Finite-sample split-conformal prediction interval over calibration residuals."""
+    settings = get_settings()
+    resolved_alpha = settings.conformal_alpha if alpha is None else alpha
+
+    raw = np.asarray(calibration_residuals, dtype=float)
+    abs_res = np.abs(raw[np.isfinite(raw)])
+    n = int(abs_res.size)
+    if n == 0:
+        return _placeholder_interval(point_estimate, resolved_alpha, 0)
+
+    level = min(1.0, float(np.ceil((n + 1) * (1.0 - resolved_alpha)) / n))
+    q = float(np.quantile(abs_res, level, method="higher"))
+
+    return ConformalInterval(
+        lower=point_estimate - q,
+        upper=point_estimate + q,
+        alpha=resolved_alpha,
+        n_calibration=n,
+        method="split-conformal",
+        metadata={
+            "quantile": q,
+            "finite_sample_level": level,
+        },
+    )
+
+
 def apply_conformal_correction(
     estimate: float,
     se: float,
     alpha: float | None = None,
     n_calibration: int = 0,
+    calibration_residuals: Sequence[float] | None = None,
 ) -> ConformalInterval:
     """
-    Apply conformal correction to a point estimate with standard error.
-
-    In M4-thin: SE-based CI with conservative multiplier.
-    In thickening: proper split-conformal / CV+ with calibration set.
+    Apply split-conformal calibration when calibration residuals are supplied,
+    falling back to conservative SE-based intervals when calibration data is unavailable.
     """
+    if calibration_residuals is not None and len(calibration_residuals) > 0:
+        return split_conformal_interval(estimate, calibration_residuals, alpha)
+
     if se <= 0 or not np.isfinite(se):
         return _placeholder_interval(estimate, alpha or 0.05, n_calibration)
 
@@ -146,7 +180,7 @@ def combine_estimators_conformal(
             dml_result.ate, se, alpha, getattr(dml_result, "n_calibration", 0)
         )
 
-    # If both available, also provide a combined (simple average for now)
+    # If both available, also provide a combined estimate using point estimates (NOT lower bounds)
     if "scm" in intervals and "dml" in intervals:
         scm_lower = intervals["scm"].lower
         scm_upper = intervals["scm"].upper
@@ -157,11 +191,25 @@ def combine_estimators_conformal(
             and scm_upper is not None
             and dml_lower is not None
             and dml_upper is not None
+            and scm_result is not None
+            and scm_result.ate is not None
+            and dml_result is not None
+            and dml_result.ate is not None
         ):
-            combined_est = (scm_lower + dml_lower) / 2
-            combined_se = (
-                scm_upper - scm_lower + dml_upper - dml_lower
-            ) / 4
-            intervals["combined"] = apply_conformal_correction(combined_est, combined_se, alpha)
+            combined_est = (float(scm_result.ate) + float(dml_result.ate)) / 2.0
+            scm_se = getattr(scm_result, "pre_fit_rmse", None)
+            if scm_se is None or not np.isfinite(scm_se) or scm_se <= 0:
+                scm_se = (scm_upper - scm_lower) / 2.0
+            dml_se = getattr(dml_result, "ate_se", None)
+            if dml_se is None or not np.isfinite(dml_se) or dml_se <= 0:
+                dml_se = (dml_upper - dml_lower) / 2.0
+            combined_se = float(np.sqrt(float(scm_se) ** 2 + float(dml_se) ** 2) / 2.0)
+            n_cal = min(
+                getattr(scm_result, "n_calibration", 0),
+                getattr(dml_result, "n_calibration", 0),
+            )
+            intervals["combined"] = apply_conformal_correction(
+                combined_est, combined_se, alpha, n_cal
+            )
 
     return intervals

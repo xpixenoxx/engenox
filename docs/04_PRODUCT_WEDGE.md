@@ -1,4 +1,4 @@
-# 04 — Product Wedge (Atlas MVP)
+![alt text](image.png)# 04 — Product Wedge (Atlas MVP)
 
 > **Status: FROZEN.** The concrete MVP wedge codenamed **Atlas**: the customer, the daily workflow, the painful problem, the why-pay, the minimum feature set, the intentionally-excluded features, the <10-minute journey, and the engineering-effort + infra-cost estimates. This operationalizes the "smallest-product-that-ships-the-loop" discipline from `02_PRODUCT_STRATEGY.md` §6.
 

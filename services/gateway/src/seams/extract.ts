@@ -7,6 +7,8 @@
 
 import { create } from "@bufbuild/protobuf";
 import { type Timestamp, TimestampSchema } from "@bufbuild/protobuf/wkt";
+import { MentionRefSchema, Stance, Surface } from "@engenox/contracts/entity/v1/surface";
+import { AssertionSchema } from "@engenox/contracts/event/v1";
 import {
   type ExtractRequest,
   ExtractResponseSchema,
@@ -17,12 +19,39 @@ import {
 } from "@engenox/contracts/service/v1/gateway";
 import type { ExtractResponse } from "@engenox/contracts/service/v1/gateway";
 import { reGroundExtract } from "@engenox/verifier/verifier";
-import { SEAM_MODEL_SPECS } from "../client/litellm.js";
-import type { CallInput, LiteLLMClient, ModelSpec } from "../client/litellm.js";
-import { DEFAULT_PREDICATES, buildExtractPrompt, runExtractWithConstraints } from "../constraints/extract.js";
+import { type CallInput, type LiteLLMClient, type ModelSpec, SEAM_MODEL_SPECS } from "../client/litellm.js";
+import {
+  DEFAULT_PREDICATES,
+  ExtractResponseSchema as EXTRACT_JSON_SCHEMA,
+  type ValidatedExtractResponse,
+  buildExtractPrompt,
+  runExtractWithConstraints
+} from "../constraints/extract.js";
 import { type TokenBudgetStore, budgetGate } from "../middleware/tokenBudget.js";
 
-const spec: ModelSpec = SEAM_MODEL_SPECS.extract ?? { modelId: "unknown", family: ModelFamily.UNSPECIFIED, promptVersion: "unknown" };
+function mapExtractStance(stance?: string): Stance {
+  switch (stance) {
+    case "POSITIVE":
+      return Stance.POSITIVE;
+    case "NEUTRAL":
+      return Stance.NEUTRAL;
+    case "NEGATIVE":
+      return Stance.NEGATIVE;
+    case "MISREPRESENTED":
+      return Stance.MISREPRESENTED;
+    case "OMITTED":
+      return Stance.OMITTED;
+    default:
+      return Stance.UNSPECIFIED;
+  }
+}
+
+const defaultSpec: ModelSpec = SEAM_MODEL_SPECS.extract ?? {
+  modelId: "unknown",
+  family: ModelFamily.UNSPECIFIED,
+  promptVersion: "unknown",
+  seam: "extract"
+};
 
 export interface ExtractDeps {
   llm: LiteLLMClient;
@@ -30,55 +59,100 @@ export interface ExtractDeps {
   predicateWhitelist: readonly string[];
 }
 
+function getActiveSpec(llm: LiteLLMClient): ModelSpec {
+  const maybeGetter = (llm as unknown as { getSeamSpec?: (s: "extract") => ModelSpec }).getSeamSpec;
+  if (typeof maybeGetter === "function") {
+    return maybeGetter.call(llm, "extract");
+  }
+  return defaultSpec;
+}
+
 export async function runExtract(
   request: ExtractRequest,
   deps: ExtractDeps
 ): Promise<ExtractResponse> {
   const traceId = request.idempotencyKey;
-  const predicateWhitelist = deps.predicateWhitelist.length > 0 ? deps.predicateWhitelist : DEFAULT_PREDICATES;
+  const spec = getActiveSpec(deps.llm);
+  const predicateWhitelist =
+    deps.predicateWhitelist.length > 0 ? deps.predicateWhitelist : DEFAULT_PREDICATES;
   const prompt = buildExtractPrompt(request, predicateWhitelist);
 
   // Budget gate
   const estimated = 2048;
   const gate = await budgetGate(deps.budget, request.tenantId, estimated);
   if (!gate.ok) {
-    return fallbackExtract(request, traceId);
+    return fallbackExtract(request, traceId, 0, spec);
   }
 
-  // LLM call with bounded retries
-  let output: { content: string; usage: { totalTokens: number } } | null = null;
-  for (let attempt = 0; attempt <= 2; attempt++) {
-    const callInput: CallInput = {
-      systemPrompt: "You are an assertion extractor. Output ONLY valid JSON.",
-      userPrompt: prompt,
-      maxTokens: 2048,
-      temperature: 0.0,
-      traceId
-    };
-    const result = await deps.llm.call(callInput, spec);
-    if (result.isOk()) {
-      output = result.value;
-      break;
-    }
-    if (attempt === 2) {
-      return fallbackExtract(request, traceId);
-    }
+  // Single bounded call (LiteLLMClient.call handles bounded retries internally)
+  const callInput: CallInput = {
+    systemPrompt: "You are an assertion extractor. Output ONLY valid JSON.",
+    userPrompt: prompt,
+    maxTokens: 2048,
+    temperature: 0.0,
+    grammar: JSON.stringify(EXTRACT_JSON_SCHEMA),
+    traceId
+  };
+  const result = await deps.llm.call(callInput, spec);
+  if (result.isErr()) {
+    return fallbackExtract(request, traceId, 0, spec);
+  }
+  const output = result.value;
+
+  // Constrained parsing + validation (degrade cleanly on invalid LLM JSON)
+  let validated: ValidatedExtractResponse;
+  try {
+    validated = await runExtractWithConstraints(
+      request,
+      async () => ({
+        raw: output.content,
+        tokens: output.usage.totalTokens
+      }),
+      predicateWhitelist
+    );
+  } catch (err) {
+    console.warn(
+      `[gateway][extract][${traceId}] Constraint validation fallback: ${
+        err instanceof Error ? err.message : String(err)
+      }`
+    );
+    return fallbackExtract(request, traceId, output.usage.totalTokens, spec);
   }
 
-  if (!output) {
-    return fallbackExtract(request, traceId);
-  }
+  const surface = request.answer?.surface ?? Surface.UNSPECIFIED;
+  const protoAssertions = validated.assertions.map((a) =>
+    create(AssertionSchema, {
+      subjectId: a.subject_id,
+      predicate: a.predicate,
+      object:
+        a.object.case === "objectId"
+          ? { case: "objectId", value: String(a.object.value ?? "") }
+          : {
+              case: "objectLiteral",
+              value:
+                typeof a.object.value === "string"
+                  ? a.object.value
+                  : JSON.stringify(a.object.value ?? "")
+            }
+    })
+  );
 
-  // Constrained parsing + validation
-  const validated = await runExtractWithConstraints(request, async () => ({
-    raw: output!.content,
-    tokens: output!.usage.totalTokens
-  }), predicateWhitelist);
+  const protoMentions = validated.mentions.map((m) =>
+    create(MentionRefSchema, {
+      entityId: m.entity_id,
+      entityName: m.entity_name ?? "",
+      surface,
+      stance: mapExtractStance(m.stance),
+      spanStart: m.span_start ?? 0,
+      spanEnd: m.span_end ?? 0,
+      rankedAt: m.ranked_at ?? 0
+    })
+  );
 
   // Build the full response
   const response = create(ExtractResponseSchema, {
-    assertions: validated.assertions as any,
-    mentions: validated.mentions as any,
+    assertions: protoAssertions,
+    mentions: protoMentions,
     meta: createSeamMeta({
       status: SeamStatus.OK,
       modelId: spec.modelId,
@@ -95,7 +169,10 @@ export async function runExtract(
   const reground = reGroundExtract(response, request.knownEntityIds);
 
   if (reground.isErr()) {
-    return fallbackExtract(request, traceId, output.usage.totalTokens);
+    console.warn(
+      `[gateway][extract][${traceId}] Verifier reGroundExtract fallback: ${reground.error.kind}`
+    );
+    return fallbackExtract(request, traceId, output.usage.totalTokens, spec);
   }
 
   await deps.budget.consume(request.tenantId, output.usage.totalTokens);
@@ -103,7 +180,12 @@ export async function runExtract(
   return response;
 }
 
-function fallbackExtract(request: ExtractRequest, traceId: string, costTokens = 0): ExtractResponse {
+function fallbackExtract(
+  _request: ExtractRequest,
+  traceId: string,
+  costTokens = 0,
+  spec: ModelSpec = defaultSpec
+): ExtractResponse {
   return create(ExtractResponseSchema, {
     assertions: [],
     mentions: [],

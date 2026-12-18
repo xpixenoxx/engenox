@@ -15,12 +15,24 @@ export { runDraft } from "./draft.js";
 export type { AdjudicateDeps } from "./adjudicate.js";
 export { runAdjudicate } from "./adjudicate.js";
 
+export type { EmbedDeps } from "./embed.js";
 export { runEmbed } from "./embed.js";
+export { EmbeddingVectorStore, cosineSimilarity } from "./vectorStore.js";
 
+export type { AbduceDeps } from "./abduce.js";
 export { runAbduce, reGroundHypothesis } from "./abduce.js";
 
 export type { CritiqueDeps } from "./critique.js";
 export { runCritique } from "./critique.js";
+
+export type {
+  BrandProfileDeps,
+  BrandProfileExtractInput,
+  BrandProfileExtractResult,
+  ExtractedLLMBrandProfile,
+  GroundedBrandEvidence
+} from "./brandProfile.js";
+export { runBrandProfileExtract } from "./brandProfile.js";
 
 // Seam names for routing / telemetry
 export const SEAM_NAMES = [

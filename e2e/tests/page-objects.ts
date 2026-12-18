@@ -16,7 +16,7 @@ export class LoginPage {
   }
 
   async goto(): Promise<void> {
-    await this.page.goto('/auth/signin');
+    await this.page.goto('/login');
     await this.page.waitForLoadState('domcontentloaded');
   }
 
