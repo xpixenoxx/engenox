@@ -57,6 +57,9 @@ jobs:
         working-directory: pkg/contracts
         run: pnpm gen   # buf generate + scripts/ensure-pyinit.mjs (the PEP-420 markers mypy needs).
 
+      - name: sync Python workspace (contracts editable + root dev mypy/stubs)
+        run: uv sync --all-packages
+
       - name: buf lint (STANDARD — 24 §2)
         working-directory: pkg/contracts
         run: pnpm lint   # buf lint
@@ -78,8 +81,8 @@ jobs:
 
       - name: mypy --strict (the Python contract surface — generated/python)
         working-directory: pkg/contracts
-        run: uv run mypy --strict generated/python   # uv run auto-syncs the pkg/contracts env (protobuf runtime).
+        run: uv run --no-sync mypy --strict generated/python   # uses synced workspace venv with root dev mypy + stubs.
 
       - name: 'python round-trip (the runtime-import gate — T02 candor guard)'
         working-directory: pkg/contracts
-        run: pnpm test:py   # uv run python scripts/py-roundtrip.py — imports every *_pb2 under the runtime.
+        run: uv run --no-sync python scripts/py-roundtrip.py   # imports every *_pb2 under the synced protobuf runtime.

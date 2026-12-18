@@ -61,14 +61,18 @@ def main() -> int:
     _assert(policy.DialLevel is not None, "policy.DialLevel missing")
 
     # 2. the Perception SERVICE surface (the CORRECT Python representation — the descriptor,
-    #    not a class): one service, one RPC Assert, AssertRequest -> AssertResponse. The
+    #    not a class): PerceptionService exposes Assert plus M4 probe RPCs. The
     #    contract is the RPC signature; this is the integrity proof the gate adds over a
     #    bare `import`. (24 S3: the reference shape for control-plane -> perception calls.)
     svc_desc = service.DESCRIPTOR.services_by_name.get("PerceptionService")
     _assert(svc_desc is not None, "PerceptionService missing from services_by_name")
     rpc_names = [m.name for m in svc_desc.methods]
-    _assert(rpc_names == ["Assert"], f"expected one RPC 'Assert', got {rpc_names}")
-    assert_method = svc_desc.methods[0]
+    expected_rpcs = {"Assert", "ProbeSurface", "FastPartialProbe", "GetProbeHistory"}
+    _assert(
+        expected_rpcs.issubset(rpc_names),
+        f"expected PerceptionService RPCs {sorted(expected_rpcs)}, got {rpc_names}",
+    )
+    assert_method = svc_desc.methods_by_name["Assert"]
     _assert(
         assert_method.input_type.name == "AssertRequest",
         f"Assert input not AssertRequest: {assert_method.input_type.name}",

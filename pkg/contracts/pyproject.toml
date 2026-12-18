@@ -21,14 +21,14 @@ dependencies = [
   # The protobuf RUNTIME must match the gencode the BSR `protocolbuffers/python` plugin
   # emits, or `import engenox.*._pb2` raises ValidateProtobufRuntimeVersion ("Runtime
   # version cannot be older than the linked gencode version"). The plugin (floating-latest at
-  # T02) emits gencode 7.35.1, so the runtime is pinned >=7.35 (protobuf 7.35.1 is the
+  # T02) emits gencode 7.37.0, so the runtime is pinned >=7.37 (protobuf 7.37.0 is the
   # matching PyPI release). The py-roundtrip gate (scripts/py-roundtrip.py, run by `test:py`)
   # imports + round-trips a generated message under THIS runtime, so the import is
   # GREEN-or-fail — never green-only-by-static-check (CLAUDE.md §12). That was the T02-verify
-  # defect: runtime 5.29 < gencode 7.35.1 imported-and-raised, but `mypy --strict` passed
+  # defect: runtime 5.29 < gencode 7.35.1 imported-and-raised, but `mypy --strict` was green,
   # because mypy never imports. Pinning the BSR plugin itself (not just matching its gencode
   # to the runtime) is an OPEN follow-up — the Python candor note in buf.gen.yaml.
-  "protobuf>=7.35,<8",
+  "protobuf>=7.37,<8",
 ]
 
 [build-system]

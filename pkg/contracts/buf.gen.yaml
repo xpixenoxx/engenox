@@ -74,5 +74,5 @@ plugins:
 
   # Python via the Buf-managed remote plugin (no local protoc-gen-python needed).
   # Emits <package>/.../<file>_pb2.py under generated/python/.
-  - remote: buf.build/protocolbuffers/python
+  - remote: buf.build/protocolbuffers/python:v37.0
     out: generated/python
