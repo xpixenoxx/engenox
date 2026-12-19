@@ -10,10 +10,16 @@ Fixture: 10 known test rows inserted into all three sinks.
 Cites: M7 T05; 16 §6 (dual-canonical); 26 §4 (corpus integrity).
 """
 
+from __future__ import annotations
+
 import asyncio
 import hashlib
 import json
 import os
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from clickhouse_connect.driver.client import Client as ClickHouseClient
 
 import asyncpg  # type: ignore[import-not-found]
 import clickhouse_connect  # type: ignore[import-not-found]
@@ -142,7 +148,7 @@ async def insert_pg_test_data(conn: asyncpg.Connection, rows: list[dict]) -> tup
     return count, checksum
 
 
-def insert_ch_test_data(client: clickhouse_connect.Client, rows: list[dict]) -> tuple[int, str]:
+def insert_ch_test_data(client: ClickHouseClient, rows: list[dict]) -> tuple[int, str]:
     """Insert test rows into ClickHouse, return (count, checksum)."""
     data = [(
         r["id"], r["tenant_id"], r["intervention_id"], r["lift_estimate"],
@@ -207,7 +213,7 @@ def cleanup_pg(conn: asyncpg.Connection):
     ))
 
 
-def cleanup_ch(client: clickhouse_connect.Client):
+def cleanup_ch(client: ClickHouseClient):
     """Remove test data from ClickHouse."""
     client.query(
         "DELETE FROM cio_corpus WHERE tenant_id = 'reconciliation-test-tenant'"
