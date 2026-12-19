@@ -269,13 +269,43 @@ class TestSplitConformalAndPostgresRLS:
         try:
             inserted_id = await write_corpus_row(pool, row)
             async with pool.acquire() as conn:
+                bypasses = bool(
+                    await conn.fetchval(
+                        "SELECT (rolsuper OR rolbypassrls) "
+                        "FROM pg_roles WHERE rolname = current_user"
+                    )
+                )
+                if bypasses:
+                    await conn.execute(
+                        """
+                        DO $$
+                        BEGIN
+                            IF NOT EXISTS (
+                                SELECT 1 FROM pg_roles WHERE rolname = 'engenox_rls_verify'
+                            ) THEN
+                                CREATE ROLE engenox_rls_verify
+                                    NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOLOGIN;
+                            END IF;
+                            EXECUTE format('GRANT engenox_rls_verify TO %I', current_user);
+                        END
+                        $$;
+                        """
+                    )
+                    await conn.execute("GRANT USAGE ON SCHEMA measurement TO engenox_rls_verify")
+                    await conn.execute(
+                        "GRANT SELECT ON measurement.cio_corpus TO engenox_rls_verify"
+                    )
                 async with conn.transaction():
+                    if bypasses:
+                        await conn.execute("SET LOCAL ROLE engenox_rls_verify")
                     await conn.execute("SELECT set_config('app.tenant_id', $1, true)", tenant_a)
                     cnt_a = await conn.fetchval(
                         "SELECT count(*) FROM measurement.cio_corpus WHERE id = $1::uuid",
                         inserted_id,
                     )
                 async with conn.transaction():
+                    if bypasses:
+                        await conn.execute("SET LOCAL ROLE engenox_rls_verify")
                     await conn.execute("SELECT set_config('app.tenant_id', $1, true)", tenant_b)
                     cnt_b = await conn.fetchval(
                         "SELECT count(*) FROM measurement.cio_corpus WHERE id = $1::uuid",
