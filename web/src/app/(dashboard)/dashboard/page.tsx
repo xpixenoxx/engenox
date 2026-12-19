@@ -602,10 +602,10 @@ function PerceptionSummary({
         <Button variant="secondary" size="sm" onClick={() => (window.location.href = '/perception')}>
           Perception <ArrowRight className="h-3.5 w-3.5 ml-1" />
         </Button>
-        <Button variant="secondary" size="sm" onClick={() => (window.location.href = '/conflicts')}>
+        <Button data-testid="conflicts-count" variant="secondary" size="sm" onClick={() => (window.location.href = '/conflicts')}>
           Conflicts <ArrowRight className="h-3.5 w-3.5 ml-1" />
         </Button>
-        <Button variant="secondary" size="sm" onClick={() => (window.location.href = '/interventions')}>
+        <Button data-testid="interventions-count" variant="secondary" size="sm" onClick={() => (window.location.href = '/interventions')}>
           Interventions <ArrowRight className="h-3.5 w-3.5 ml-1" />
         </Button>
         <Button variant="secondary" size="sm" onClick={() => (window.location.href = '/report')}>

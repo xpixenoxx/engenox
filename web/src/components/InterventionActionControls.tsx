@@ -326,6 +326,7 @@ export function InterventionActionControls({
 
             {feedback && (
               <div
+                data-testid="action-feedback"
                 className={`p-2.5 rounded-md border text-body-xs flex items-start gap-2 ${
                   feedback.kind === 'error'
                     ? 'bg-critical/10 border-critical/20 text-critical'

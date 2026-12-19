@@ -15,12 +15,8 @@ import os
 import sys
 
 import psycopg2
+import pytest
 from psycopg2.extras import RealDictCursor
-
-DATABASE_URL = os.environ.get("DATABASE_URL")
-if not DATABASE_URL:
-    print("SKIP: DATABASE_URL not set — RLS-introspection gate requires live Postgres")
-    sys.exit(0)
 
 # Exhaustive (schema, table, scoping_column) specification for the schema.
 SCOPING_TABLES: list[tuple[str, str, str]] = [
@@ -48,7 +44,11 @@ SCOPING_TABLES: list[tuple[str, str, str]] = [
 
 def run_gate() -> bool:
     """Run the RLS-introspection gate. Returns True on PASS, False on FAIL."""
-    conn = psycopg2.connect(DATABASE_URL, cursor_factory=RealDictCursor)
+    db_url = os.environ.get("DATABASE_URL")
+    if not db_url:
+        print("SKIP: DATABASE_URL not set — RLS-introspection gate requires live Postgres")
+        return True
+    conn = psycopg2.connect(db_url, cursor_factory=RealDictCursor)
     try:
         with conn.cursor() as cur:
             failed_tables: list[str] = []
@@ -132,6 +132,12 @@ def run_gate() -> bool:
 
     finally:
         conn.close()
+
+
+def test_rls_introspection() -> None:
+    if not os.environ.get("DATABASE_URL"):
+        pytest.skip("DATABASE_URL not set — RLS-introspection gate requires live Postgres")
+    assert run_gate(), "RLS introspection gate failed"
 
 
 if __name__ == "__main__":

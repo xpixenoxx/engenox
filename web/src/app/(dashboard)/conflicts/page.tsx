@@ -308,17 +308,19 @@ function ConflictsContent() {
         </div>
 
         {/* Candor-floor summary stats */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 w-full lg:w-auto">
-          <CandorStat
-            label="Open Conflicts"
-            value={openConflicts}
-            honesty={isLive ? 'high' : 'medium'}
-            honestyDetail={[
-              isLive
-                ? `Reconciled across ${analyzedProbes} live probe observation(s)`
-                : 'Preview fixture data (start Perception :9090 for live results)',
-            ]}
-          />
+        <div data-testid="candor-stats" className="grid grid-cols-2 md:grid-cols-4 gap-4 w-full lg:w-auto">
+          <div data-testid="conflict-count">
+            <CandorStat
+              label="Open Conflicts"
+              value={openConflicts}
+              honesty={isLive ? 'high' : 'medium'}
+              honestyDetail={[
+                isLive
+                  ? `Reconciled across ${analyzedProbes} live probe observation(s)`
+                  : 'Preview fixture data (start Perception :9090 for live results)',
+              ]}
+            />
+          </div>
           <CandorStat
             label="Critical"
             value={criticalConflicts}
@@ -329,16 +331,18 @@ function ConflictsContent() {
             value={resolvedConflicts}
             honesty="high"
           />
-          <CandorStat
-            label="Clean Probes"
-            value={healthyProbes}
-            honesty={isLive ? 'high' : 'low'}
-            honestyDetail={[
-              isLive
-                ? `${healthyProbes} of ${analyzedProbes} probes cited ${brandCard.website} without contradiction`
-                : 'Start Perception (:9090) for live counts',
-            ]}
-          />
+          <div data-testid="honesty-score">
+            <CandorStat
+              label="Clean Probes"
+              value={healthyProbes}
+              honesty={isLive ? 'high' : 'low'}
+              honestyDetail={[
+                isLive
+                  ? `${healthyProbes} of ${analyzedProbes} probes cited ${brandCard.website} without contradiction`
+                  : 'Start Perception (:9090) for live counts',
+              ]}
+            />
+          </div>
         </div>
       </div>
 
@@ -1104,6 +1108,16 @@ function ConflictDetailPanel({
               >
                 Close
               </button>
+              <Button
+                data-testid="open-intervention-detail"
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  window.location.href = `/interventions/${encodeURIComponent(proposedId || 'prop_1')}`;
+                }}
+              >
+                Inspect Proposal →
+              </Button>
               <Button
                 variant="secondary"
                 size="sm"

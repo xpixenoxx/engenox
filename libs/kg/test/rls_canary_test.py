@@ -21,15 +21,8 @@ import sys
 import uuid
 
 import psycopg2
+import pytest
 from psycopg2.extras import RealDictCursor
-
-DATABASE_URL = os.environ.get("DATABASE_URL")
-if not DATABASE_URL:
-    print(
-        "SKIP: DATABASE_URL not set — canary-row test requires live Postgres "
-        "(M1 cell / testcontainer)"
-    )
-    sys.exit(0)
 
 # The three test tenants (matching the UUIDs in rls_regression.sql).
 TENANT_A = uuid.UUID("967b8f2e-5a3c-4d1e-9f8a-7c2b4e6d8f1a")
@@ -74,10 +67,124 @@ def count_assertions_for_subject(conn, subject_id: str, valid_at: str) -> int:
         return row["cnt"] if row else 0
 
 
+def _seed_canary_fixtures(conn) -> bool:
+    """Seed fixture tenants + canary assertions and switch off superuser/BYPASSRLS if needed."""
+    prov_a = str(uuid.UUID("f1e2d3c4-b5a6-4789-90ab-cdef12345678"))
+    prov_b = str(uuid.UUID("a1b2c3d4-e5f6-7890-abcd-ef1234567890"))
+    switched_role = False
+    with conn.cursor(cursor_factory=RealDictCursor) as cur:
+        cur.execute(
+            "SELECT (rolsuper OR rolbypassrls) AS bypasses "
+            "FROM pg_roles WHERE rolname = current_user"
+        )
+        role_row = cur.fetchone()
+        bypasses = bool(role_row and role_row["bypasses"])
+        if bypasses:
+            cur.execute(
+                """
+                DO $$
+                BEGIN
+                    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'engenox_rls_verify') THEN
+                        CREATE ROLE engenox_rls_verify
+                            NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOLOGIN;
+                    END IF;
+                    EXECUTE format('GRANT engenox_rls_verify TO %I', current_user);
+                END
+                $$;
+                """
+            )
+            cur.execute("GRANT USAGE ON SCHEMA public TO engenox_rls_verify")
+            cur.execute(
+                "GRANT SELECT, INSERT, UPDATE, DELETE "
+                "ON public.tenants, public.assertions TO engenox_rls_verify"
+            )
+
+        for tid, label in (
+            (TENANT_A, "RLS Canary Tenant A"),
+            (TENANT_B, "RLS Canary Tenant B"),
+            (TENANT_C, "RLS Canary Tenant C"),
+        ):
+            cur.execute("SET app.tenant_id = %s", (str(tid),))
+            cur.execute(
+                """
+                INSERT INTO public.tenants (id, name, plan)
+                VALUES (%s::uuid, %s, 'starter')
+                ON CONFLICT (id) DO NOTHING
+                """,
+                (str(tid), label),
+            )
+
+        cur.execute("SET app.tenant_id = %s", (str(TENANT_A),))
+        cur.execute("DELETE FROM public.assertions WHERE subject_id = %s", (CANARY_A,))
+        cur.execute(
+            """
+            INSERT INTO public.assertions (
+                tenant_id, subject_id, predicate, object_id,
+                valid_time, tx_time, provenance_id, integrity_tags
+            ) VALUES (
+                %s::uuid, %s, 'test_canary', 'must-not-leak-to-B-or-C',
+                tstzrange('2024-01-01T00:00:00Z', '2025-01-01T00:00:00Z'),
+                tstzrange('2024-06-01T00:00:00Z', NULL),
+                %s::uuid, '{}'::jsonb
+            )
+            """,
+            (str(TENANT_A), CANARY_A, prov_a),
+        )
+
+        cur.execute("SET app.tenant_id = %s", (str(TENANT_B),))
+        cur.execute("DELETE FROM public.assertions WHERE subject_id = %s", (CANARY_B,))
+        cur.execute(
+            """
+            INSERT INTO public.assertions (
+                tenant_id, subject_id, predicate, object_id,
+                valid_time, tx_time, provenance_id, integrity_tags
+            ) VALUES (
+                %s::uuid, %s, 'test_canary', 'must-not-leak-to-A-or-C',
+                tstzrange('2024-01-01T00:00:00Z', '2025-01-01T00:00:00Z'),
+                tstzrange('2024-06-01T00:00:00Z', NULL),
+                %s::uuid, '{}'::jsonb
+            )
+            """,
+            (str(TENANT_B), CANARY_B, prov_b),
+        )
+
+        cur.execute("SET app.tenant_id = %s", (str(TENANT_C),))
+        cur.execute("DELETE FROM public.assertions WHERE subject_id = %s", (CANARY_C,))
+
+        conn.commit()
+        if bypasses:
+            cur.execute("SET ROLE engenox_rls_verify")
+            switched_role = True
+    return switched_role
+
+
+def _cleanup_canary_fixtures(conn, switched_role: bool) -> None:
+    try:
+        conn.rollback()
+        with conn.cursor() as cur:
+            if switched_role:
+                cur.execute("RESET ROLE")
+            for tid, subj in ((TENANT_A, CANARY_A), (TENANT_B, CANARY_B), (TENANT_C, CANARY_C)):
+                cur.execute("SET app.tenant_id = %s", (str(tid),))
+                cur.execute("DELETE FROM public.assertions WHERE subject_id = %s", (subj,))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+
+
 def run_canary_tests() -> bool:
     """Run all canary-row assertions. Returns True on PASS, False on FAIL."""
-    conn = psycopg2.connect(DATABASE_URL)
+    db_url = os.environ.get("DATABASE_URL")
+    if not db_url:
+        print(
+            "SKIP: DATABASE_URL not set — canary-row test requires live Postgres "
+            "(M1 cell / testcontainer)"
+        )
+        return True
+    conn = psycopg2.connect(db_url)
+    switched_role = False
     try:
+        switched_role = _seed_canary_fixtures(conn)
         # ---- TENANT A ----
         set_tenant(conn, TENANT_A)
         a_own = count_assertions_for_subject(conn, CANARY_A, VALID_AT)
@@ -147,7 +254,14 @@ def run_canary_tests() -> bool:
         return True
 
     finally:
+        _cleanup_canary_fixtures(conn, switched_role)
         conn.close()
+
+
+def test_rls_canary_rows() -> None:
+    if not os.environ.get("DATABASE_URL"):
+        pytest.skip("DATABASE_URL not set — canary-row test requires live Postgres")
+    assert run_canary_tests(), "RLS canary-row tenant isolation checks failed"
 
 
 if __name__ == "__main__":

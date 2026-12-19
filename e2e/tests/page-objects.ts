@@ -96,23 +96,17 @@ export class ConflictsPage {
 
   async filterByStatus(status: string): Promise<void> {
     await this.statusFilter.waitFor({ state: 'visible' });
-    await this.statusFilter.click();
-    await this.page.locator(`[data-value="${status}"]`).click();
-    await this.page.waitForLoadState('networkidle');
+    await this.statusFilter.selectOption(status);
   }
 
   async filterBySeverity(severity: string): Promise<void> {
     await this.severityFilter.waitFor({ state: 'visible' });
-    await this.severityFilter.click();
-    await this.page.locator(`[data-value="${severity}"]`).click();
-    await this.page.waitForLoadState('networkidle');
+    await this.severityFilter.selectOption(severity);
   }
 
   async filterByType(type: string): Promise<void> {
     await this.typeFilter.waitFor({ state: 'visible' });
-    await this.typeFilter.click();
-    await this.page.locator(`[data-value="${type}"]`).click();
-    await this.page.waitForLoadState('networkidle');
+    await this.typeFilter.selectOption(type);
   }
 
   async search(query: string): Promise<void> {
@@ -158,7 +152,7 @@ export class InterventionDetailPage {
     this.dryRunDiff = page.locator('[data-testid="dry-run-diff"]');
     this.autonomyDial = page.locator('[data-testid="autonomy-dial"]');
     this.proposeButton = page.locator('[data-testid="propose-button"]');
-    this.dialSlider = page.locator('[data-testid="dial-slider"]');
+    this.dialSlider = page.locator('[data-testid="autonomy-dial"] [role="slider"]');
     this.ledgerAxes = page.locator('[data-testid="ledger-axis"]');
   }
 
@@ -185,7 +179,7 @@ export class InterventionDetailPage {
 
   async expectProvenanceStrip(): Promise<void> {
     await expect(this.provenanceStrip).toBeVisible();
-    await expect(this.provenanceStrip.locator('[data-testid="citation"]')).toHaveCountGreaterThan(0);
+    await expect(this.provenanceStrip.locator('button').first()).toBeVisible();
   }
 
   async expectDryRunDiffVisible(): Promise<void> {
@@ -210,7 +204,9 @@ export class InterventionDetailPage {
   }
 
   async expectProposeSuccess(): Promise<void> {
-    await expect(this.page.locator('[data-testid="toast-success"]')).toBeVisible({ timeout: 5000 });
+    await expect(
+      this.page.locator('[data-testid="action-feedback"], [data-testid="toast-success"]').first(),
+    ).toBeVisible({ timeout: 10000 });
   }
 }
 

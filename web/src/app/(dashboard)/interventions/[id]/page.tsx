@@ -972,6 +972,13 @@ const mockInterventions: Intervention[] = [
       { path: 'src/app/layout.tsx', status: 'modified', changes: 12 },
       { path: 'src/components/SchemaOrg.tsx', status: 'added', changes: 45 },
     ],
+    patch: [
+      '--- a/src/app/layout.tsx',
+      '+++ b/src/app/layout.tsx',
+      '@@ -10,2 +10,3 @@',
+      '-  return <html><body>{children}</body></html>;',
+      '+  return <html><head><SchemaOrg /></head><body>{children}</body></html>;',
+    ].join('\n'),
     dryRunResults: { success: true, errors: [], previewUrl: '/preview/prop_1' },
     candorAssessment: {
       level: 'high',
@@ -1774,6 +1781,13 @@ function InterventionDiffPreview({
               {flatLines.map(({ line, rowKey }) => (
                 <div
                   key={rowKey}
+                  data-testid={
+                    line.type === 'added'
+                      ? 'diff-added'
+                      : line.type === 'removed'
+                        ? 'diff-removed'
+                        : 'diff-context'
+                  }
                   className={clsx(
                     'whitespace-pre-wrap break-all px-1 rounded',
                     line.type === 'added'
