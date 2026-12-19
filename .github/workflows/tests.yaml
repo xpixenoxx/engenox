@@ -114,8 +114,18 @@ jobs:
 
       - name: "perception & action Go service tests (M5-thin — probe fleet + action dial + idempotency)"
         run: |
-          (cd services/perception && mise exec -- go test ./...)
-          (cd services/action && mise exec -- go test ./...)
+          set -o pipefail
+          mkdir -p "$RUNNER_TEMP/go-logs"
+          (cd services/perception && mise exec -- go test ./... 2>&1 | tee "$RUNNER_TEMP/go-logs/perception.log")
+          (cd services/action && mise exec -- go test ./... 2>&1 | tee "$RUNNER_TEMP/go-logs/action.log")
+
+      - name: "upload Go test logs on failure"
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: go-test-logs
+          path: ${{ runner.temp }}/go-logs/
+          if-no-files-found: ignore
 
       - name: "design-system strict typecheck + build"
         run: |
