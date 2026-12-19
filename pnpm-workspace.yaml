@@ -48,3 +48,20 @@ hoistPattern:
   - "!*@types/*"
 linkWorkspacePackages: true
 blockExoticSubdeps: false
+overrides:
+  "next": ">=16.4.1"
+  "@grpc/grpc-js": ">=1.14.5"
+  "@modelcontextprotocol/sdk": ">=1.32.0"
+  "body-parser@>=2.0.0": ">=2.4.0"
+  "browserslist": ">=4.28.7"
+  "cross-spawn@>=7.0.0": ">=7.1.1"
+  "fast-uri@>=3.0.0 <4.0.0": ">=3.1.7"
+  "fast-xml-parser@>=5.0.0": ">=5.10.1"
+  "ip-address@>=10.0.0": ">=10.3.1"
+  "js-yaml@>=4.0.0": ">=4.3.2"
+  "nanoid@>=3.0.0 <4.0.0": ">=3.3.18"
+  "postcss@>=8.0.0": ">=8.5.18"
+  "proxy-addr@>=2.0.0": ">=2.0.8"
+  "sharp@>=0.34.0": ">=0.35.5"
+  "source-map-js@>=1.0.0": ">=1.2.2"
+  "ws@>=8.0.0": ">=8.23.0"

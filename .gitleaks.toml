@@ -1,0 +1,22 @@
+# .gitleaks.toml — Secret scan configuration (CLAUDE.md §7 + .github/workflows/security-scan.yaml).
+# Allowlists ONLY verified non-secret test fixtures and local-dev compose defaults.
+# Real leaked secrets (e.g., terraform.tfvars history) are intentionally NOT allowlisted.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Synthetic test idempotencyKey fixtures (not API keys)"
+regexTarget = "line"
+regexes = [
+  '''idempotencyKey\s*[:=]\s*["'][A-Za-z0-9_-]+["']''',
+  '''TEST_IDEMPOTENCY_KEY\s*=\s*["'][A-Za-z0-9_-]+["']''',
+]
+
+[[allowlists]]
+description = "Unit-test mock tokens and local-dev docker-compose defaults"
+paths = [
+  '''^services/action/internal/server/server_test\.go$''',
+  '''^web/src/__tests__/api-routes\.test\.ts$''',
+  '''^docker-compose\.dev\.yml$''',
+]

@@ -63,6 +63,9 @@ jobs:
         working-directory: pkg/contracts
         run: pnpm gen
 
+      - name: "build gateway-client (dist/ needed by decision & temporal)"
+        run: pnpm --filter @engenox/gateway-client build
+
       - name: "contracts surface tests (vitest — round-trip + exports + mvp-seal)"
         working-directory: pkg/contracts
         run: pnpm test   # vitest run over __tests__/.
@@ -96,6 +99,8 @@ jobs:
         run: |
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f libs/kg/migrations/atlas/0001_initial_schema.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f libs/kg/migrations/atlas/0002_rls_and_cio_corpus.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f libs/kg/migrations/atlas/0003_persistence_stores.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f libs/kg/migrations/atlas/0004_connectors_and_github_installs.sql
           cd libs/kg
           uv sync --extra dev
           uv run pytest test/rls_canary_test.py test/rls_introspection.py -xvs
@@ -119,6 +124,7 @@ jobs:
 
       - name: "web app typecheck + unit tests + build (M6-thin — Next.js 16, design-system)"
         run: |
+          pnpm --filter @engenox/web exec next typegen
           pnpm --filter @engenox/web exec tsc --noEmit
           pnpm --filter @engenox/web test
           pnpm --filter @engenox/web build
